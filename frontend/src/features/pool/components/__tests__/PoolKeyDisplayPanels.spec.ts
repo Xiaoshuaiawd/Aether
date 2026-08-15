@@ -90,6 +90,39 @@ describe('pool key display panels', () => {
     root.remove()
   })
 
+  it('renders Codex credit balance in desktop and mobile quota panels', () => {
+    const Probe = defineComponent({
+      setup() {
+        return () => h('div', [
+          h(PoolKeyQuotaPanel, {
+            items: [],
+            creditBalanceText: '$20.00',
+          }),
+          h(PoolKeyQuotaPanel, {
+            items: [],
+            creditBalanceText: '$20.00',
+            variant: 'mobile',
+          }),
+        ])
+      },
+    })
+
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const app = createApp(Probe)
+    app.use(createI18n())
+    app.mount(root)
+
+    const balances = root.querySelectorAll('[data-testid="pool-codex-credit-balance"]')
+    expect(balances).toHaveLength(2)
+    expect(Array.from(balances).map(element => element.textContent)).toEqual(['$20.00', '$20.00'])
+    expect(root.textContent).toContain('积分余额')
+    expect(root.textContent).not.toContain('-')
+
+    app.unmount()
+    root.remove()
+  })
+
   it('renders single-cycle stats as plain text', () => {
     const root = document.createElement('div')
     document.body.appendChild(root)

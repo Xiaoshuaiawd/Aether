@@ -1031,11 +1031,10 @@ fn build_codex_quota_status_snapshot(
         .filter_map(admin_provider_quota_pure::coerce_json_u64)
         .min();
     let reset_at = quota_windows_min_reset_at(&primary_windows);
-    let exhausted_by_credits = primary_windows.is_empty()
-        && credits_unlimited != Some(true)
-        && credits_has_credits == Some(false);
     let exhausted_by_window = usage_ratio.is_some_and(|value| value >= 1.0 - 1e-6);
-    let exhausted = exhausted_by_credits || exhausted_by_window;
+    let credits_available =
+        aether_provider_pool::codex_credits_available(credits_balance, credits_unlimited);
+    let exhausted = exhausted_by_window && !credits_available;
 
     let mut credits = Map::new();
     if let Some(value) = credits_has_credits {
@@ -1048,13 +1047,7 @@ fn build_codex_quota_status_snapshot(
         credits.insert("unlimited".to_string(), json!(value));
     }
 
-    let reason = if exhausted_by_credits {
-        Some("无可用积分")
-    } else if exhausted_by_window {
-        Some("额度窗口已耗尽")
-    } else {
-        None
-    };
+    let reason = exhausted.then_some("额度窗口与积分余额均已耗尽");
 
     Some(json!({
         "version": 2,
@@ -2981,6 +2974,39 @@ mod tests {
             quota.get("windows").and_then(Value::as_array).map(Vec::len),
             Some(2usize)
         );
+    }
+
+    #[test]
+    fn provider_key_status_snapshot_payload_requires_exhausted_cycle_and_empty_codex_credits() {
+        for (used_percent, credits_balance, credits_unlimited, expected_exhausted) in [
+            (64.0, None, false, false),
+            (100.0, Some(json!(500.0)), false, false),
+            (100.0, Some(json!(0.0)), false, true),
+            (100.0, Some(json!(-1.0)), false, true),
+            (100.0, None, false, true),
+            (100.0, Some(Value::Null), false, true),
+            (100.0, None, true, false),
+        ] {
+            let mut codex = json!({
+                "updated_at": 1_775_553_285u64,
+                "primary_used_percent": used_percent,
+                "primary_reset_at": 1_900_000_000u64,
+                "credits_unlimited": credits_unlimited
+            });
+            if let Some(balance) = credits_balance {
+                codex["credits_balance"] = balance;
+            }
+
+            let mut key = sample_catalog_key();
+            key.upstream_metadata = Some(json!({ "codex": codex }));
+
+            let payload = provider_key_status_snapshot_payload(&key, "codex");
+            assert_eq!(
+                payload.pointer("/quota/exhausted"),
+                Some(&json!(expected_exhausted)),
+                "used_percent={used_percent}, credits_unlimited={credits_unlimited}"
+            );
+        }
     }
 
     #[test]

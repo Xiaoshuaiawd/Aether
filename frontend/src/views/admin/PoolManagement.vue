@@ -329,6 +329,7 @@
                   <PoolKeyQuotaPanel
                     :items="quotaProgressDisplayMap[key.key_id] || []"
                     :account-quota-text="keyUiStateMap[key.key_id]?.accountQuotaText"
+                    :credit-balance-text="keyUiStateMap[key.key_id]?.creditBalanceText"
                     :fallback-text="keyUiStateMap[key.key_id]?.quotaFallbackText"
                     :text-class="keyUiStateMap[key.key_id]?.quotaTextClass || ''"
                   />
@@ -707,6 +708,7 @@
                 v-if="showAccountQuotaColumn"
                 :items="quotaProgressDisplayMap[key.key_id] || []"
                 :account-quota-text="keyUiStateMap[key.key_id]?.accountQuotaText"
+                :credit-balance-text="keyUiStateMap[key.key_id]?.creditBalanceText"
                 :fallback-text="keyUiStateMap[key.key_id]?.quotaFallbackText"
                 :text-class="keyUiStateMap[key.key_id]?.quotaTextClass || ''"
                 variant="mobile"
@@ -1132,6 +1134,7 @@ import {
 } from '@/features/pool/utils/poolStatsDisplay'
 import { resetCodexCycleUsageWindows } from '@/features/pool/utils/poolCycleStats'
 import { mergePoolKeyQuotaSnapshots } from '@/features/pool/utils/poolQuotaRefresh'
+import { getCodexCreditBalanceUsdText } from '@/features/pool/utils/codexCreditBalance'
 import { getCodexQuotaWindowPresentation } from '@/utils/codexQuotaWindow'
 import { getOAuthOrgBadge } from '@/utils/oauthIdentity'
 import { formatOAuthPlanType, getOAuthPlanTypeClass } from '@/utils/oauthPlanType'
@@ -2009,6 +2012,7 @@ type PoolKeyUiState = {
   planLabel: string
   planClass: string
   accountQuotaText: string | null
+  creditBalanceText: string | null
   quotaFallbackText: string | null
   quotaTextClass: string
   importedAtRelative: string
@@ -2067,6 +2071,7 @@ const keyUiStateMap = computed<Record<string, PoolKeyUiState>>(() => {
       planLabel: planType ? formatOAuthPlanType(planType) : '',
       planClass: planType ? getOAuthPlanTypeClass(planType) : '',
       accountQuotaText,
+      creditBalanceText: getCodexCreditBalanceUsdText(key, selectedProviderType.value),
       quotaFallbackText,
       quotaTextClass: accountQuotaText || quotaFallbackText
         ? getQuotaTextClass(accountQuotaText || quotaFallbackText || '')

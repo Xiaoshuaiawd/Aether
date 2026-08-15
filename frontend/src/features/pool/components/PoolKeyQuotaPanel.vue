@@ -28,24 +28,47 @@
       {{ accountQuotaText || fallbackText }}
     </div>
     <div
-      v-else
+      v-else-if="!creditBalanceText"
       class="text-muted-foreground"
     >
       -
+    </div>
+    <div
+      v-if="creditBalanceText"
+      class="mt-2 flex items-center justify-between gap-2 border-t border-border/40 pt-2 text-[10px] leading-none text-muted-foreground"
+    >
+      <span>{{ legacyT('积分余额') }}</span>
+      <span
+        data-testid="pool-codex-credit-balance"
+        class="font-medium tabular-nums text-foreground/90"
+      >{{ creditBalanceText }}</span>
     </div>
   </div>
 
   <template v-else>
     <div
-      v-if="items.length"
+      v-if="items.length || creditBalanceText"
       class="max-w-[208px] space-y-2"
     >
-      <QuotaProgressRows :items="items" />
+      <QuotaProgressRows
+        v-if="items.length"
+        :items="items"
+      />
       <div
         v-if="accountQuotaText"
         class="text-[10px] leading-none text-muted-foreground tabular-nums"
       >
         {{ accountQuotaText }}
+      </div>
+      <div
+        v-if="creditBalanceText"
+        class="flex items-center justify-between gap-2 border-t border-border/40 pt-2 text-[10px] leading-none text-muted-foreground"
+      >
+        <span>{{ legacyT('积分余额') }}</span>
+        <span
+          data-testid="pool-codex-credit-balance"
+          class="font-medium tabular-nums text-foreground/90"
+        >{{ creditBalanceText }}</span>
       </div>
     </div>
     <span
@@ -77,11 +100,13 @@ export interface PoolQuotaProgressDisplayItem {
 withDefaults(defineProps<{
   items: PoolQuotaProgressDisplayItem[]
   accountQuotaText?: string | null
+  creditBalanceText?: string | null
   fallbackText?: string | null
   textClass?: string
   variant?: 'desktop' | 'mobile'
 }>(), {
   accountQuotaText: null,
+  creditBalanceText: null,
   fallbackText: null,
   textClass: '',
   variant: 'desktop',

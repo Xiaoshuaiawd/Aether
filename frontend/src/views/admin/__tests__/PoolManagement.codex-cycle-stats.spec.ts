@@ -620,6 +620,44 @@ afterEach(() => {
 })
 
 describe('PoolManagement Codex cycle stats mode', () => {
+  it('shows the Codex credit balance in US dollars on desktop and mobile', async () => {
+    const codexKey = createPoolKey('codex', {
+      status_snapshot: {
+        oauth: { code: 'none' },
+        account: { code: 'ok', blocked: false },
+        quota: {
+          code: 'ok',
+          exhausted: false,
+          provider_type: 'codex',
+          credits: { balance: 125 },
+          windows: [],
+        },
+      },
+    })
+    endpointMocks.getPoolOverview.mockResolvedValue({ items: [createOverview('codex')] })
+    endpointMocks.listPoolKeys.mockResolvedValue(createKeyPage(codexKey))
+    endpointMocks.getProvider.mockResolvedValue(createProvider('codex'))
+
+    const root = mountPoolManagement()
+    await settle()
+
+    const balances = root.querySelectorAll('[data-testid="pool-codex-credit-balance"]')
+    expect(balances).toHaveLength(2)
+    expect(Array.from(balances).map(element => element.textContent?.trim())).toEqual(['$5.00', '$5.00'])
+  })
+
+  it('does not show a Codex credit balance for other providers', async () => {
+    const openaiKey = createPoolKey('openai')
+    endpointMocks.getPoolOverview.mockResolvedValue({ items: [createOverview('openai')] })
+    endpointMocks.listPoolKeys.mockResolvedValue(createKeyPage(openaiKey))
+    endpointMocks.getProvider.mockResolvedValue(createProvider('openai'))
+
+    const root = mountPoolManagement()
+    await settle()
+
+    expect(root.querySelector('[data-testid="pool-codex-credit-balance"]')).toBeNull()
+  })
+
   it('renders current-cycle comparison text without a mode toggle', async () => {
     const codexKey = createPoolKey('codex')
     endpointMocks.getPoolOverview.mockResolvedValue({ items: [createOverview('codex')] })
