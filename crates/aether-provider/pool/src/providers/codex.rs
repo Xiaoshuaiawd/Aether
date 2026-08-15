@@ -247,15 +247,16 @@ fn codex_window_used_percent_exhausted(bucket: &Map<String, Value>, prefix: &str
         .is_some_and(|value| value >= 100.0 && !codex_window_reset_elapsed(bucket, prefix))
 }
 
+pub fn codex_credits_available(balance: Option<f64>, unlimited: Option<bool>) -> bool {
+    unlimited == Some(true) || balance.is_some_and(|value| value.is_finite() && value > 0.0)
+}
+
 pub(crate) fn quota_exhausted_from_bucket(bucket: &Map<String, Value>) -> bool {
-    if provider_pool_json_bool(bucket.get("credits_unlimited")) == Some(true) {
-        return false;
-    }
-    let has_window_data = provider_pool_json_f64(bucket.get("primary_used_percent")).is_some()
-        || provider_pool_json_f64(bucket.get("secondary_used_percent")).is_some();
-    if !has_window_data && provider_pool_json_bool(bucket.get("has_credits")) == Some(false) {
-        return true;
-    }
-    codex_window_used_percent_exhausted(bucket, "primary")
-        || codex_window_used_percent_exhausted(bucket, "secondary")
+    let window_exhausted = codex_window_used_percent_exhausted(bucket, "primary")
+        || codex_window_used_percent_exhausted(bucket, "secondary");
+    let credits_available = codex_credits_available(
+        provider_pool_json_f64(bucket.get("credits_balance")),
+        provider_pool_json_bool(bucket.get("credits_unlimited")),
+    );
+    window_exhausted && !credits_available
 }

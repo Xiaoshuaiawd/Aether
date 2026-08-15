@@ -22,7 +22,8 @@ pub use providers::{
     build_windsurf_pool_model_configs_request_with_base_url, build_windsurf_pool_quota_request,
     build_windsurf_pool_quota_request_with_base_url, build_windsurf_pool_rate_limit_request,
     build_windsurf_pool_rate_limit_request_with_base_url, enrich_chatgpt_web_quota_metadata,
-    grok_mode_id_for_model, grok_pool_tier_from_quota_bucket, grok_quota_window_key_for_model,
+    codex_credits_available, grok_mode_id_for_model, grok_pool_tier_from_quota_bucket,
+    grok_quota_window_key_for_model,
     grok_supported_quota_windows_for_tier, normalize_chatgpt_web_image_quota_limit,
     AntigravityProviderPoolAdapter, ChatGptWebProviderPoolAdapter, CodexProviderPoolAdapter,
     DefaultProviderPoolAdapter, GeminiCliProviderPoolAdapter, GrokProviderPoolAdapter,
@@ -693,15 +694,35 @@ mod tests {
 
     #[test]
     fn provider_quota_exhaustion_is_adapter_owned() {
-        assert!(provider_pool_key_account_quota_exhausted(
+        assert!(!provider_pool_key_account_quota_exhausted(
             &sample_key(Some(json!({
                 "codex": {
-                    "has_credits": false,
-                    "credits_unlimited": false
+                    "primary_used_percent": 50.0,
+                    "credits_balance": 0.0
                 }
             }))),
             "codex",
         ));
+        assert!(!provider_pool_key_account_quota_exhausted(
+            &sample_key(Some(json!({
+                "codex": {
+                    "primary_used_percent": 100.0,
+                    "credits_balance": 500.0
+                }
+            }))),
+            "codex",
+        ));
+        for metadata in [
+            json!({ "primary_used_percent": 100.0 }),
+            json!({ "primary_used_percent": 100.0, "credits_balance": null }),
+            json!({ "primary_used_percent": 100.0, "credits_balance": 0.0 }),
+            json!({ "primary_used_percent": 100.0, "credits_balance": -1.0 }),
+        ] {
+            assert!(provider_pool_key_account_quota_exhausted(
+                &sample_key(Some(json!({ "codex": metadata }))),
+                "codex",
+            ));
+        }
         assert!(provider_pool_key_account_quota_exhausted(
             &sample_key(Some(json!({
                 "kiro": {
@@ -752,7 +773,7 @@ mod tests {
         assert!(!provider_pool_key_account_quota_exhausted(
             &sample_key(Some(json!({
                 "codex": {
-                    "has_credits": false,
+                    "primary_used_percent": 100.0,
                     "credits_unlimited": true
                 }
             }))),
@@ -828,7 +849,19 @@ mod tests {
                 "codex": {
                     "updated_at": now,
                     "primary_used_percent": 100.0,
-                    "primary_reset_at": now.saturating_add(3600)
+                    "primary_reset_at": now.saturating_add(3600),
+                    "credits_balance": 0.0
+                }
+            }))),
+            "codex",
+        ));
+        assert!(!provider_pool_key_account_quota_exhausted(
+            &sample_key(Some(json!({
+                "codex": {
+                    "updated_at": now,
+                    "primary_used_percent": 100.0,
+                    "primary_reset_at": now.saturating_add(3600),
+                    "credits_balance": 500.0
                 }
             }))),
             "codex",
