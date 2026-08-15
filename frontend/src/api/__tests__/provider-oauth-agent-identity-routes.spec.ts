@@ -14,9 +14,11 @@ vi.mock('@/api/client', () => ({
 
 import {
   authorizeProviderWithCookie,
+  completeProviderKeyOAuth,
   getProviderCookieAuthorizeTaskStatus,
   getBatchImportOAuthTaskStatus,
   importProviderRefreshToken,
+  startProviderKeyOAuth,
   startProviderCookieAuthorizeTask,
   startBatchImportOAuthTask,
 } from '@/api/endpoints/provider_oauth'
@@ -29,6 +31,27 @@ describe('Provider OAuth management routes', () => {
     postMock.mockReset()
     getMock.mockResolvedValue({ data: {} })
     postMock.mockResolvedValue({ data: {} })
+  })
+
+  it('routes reauthorization through the existing provider key', async () => {
+    await startProviderKeyOAuth('key-codex')
+    await completeProviderKeyOAuth('key-codex', {
+      callback_url: 'http://localhost:1455/auth/callback?code=code&state=state',
+      proxy_node_id: 'proxy-1',
+    })
+
+    expect(postMock).toHaveBeenNthCalledWith(
+      1,
+      '/api/admin/provider-oauth/keys/key-codex/start',
+    )
+    expect(postMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/admin/provider-oauth/keys/key-codex/complete',
+      {
+        callback_url: 'http://localhost:1455/auth/callback?code=code&state=state',
+        proxy_node_id: 'proxy-1',
+      },
+    )
   })
 
   it('routes one Agent Identity JSON through the provider-oauth permission surface', async () => {

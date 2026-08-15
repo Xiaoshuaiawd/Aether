@@ -3076,6 +3076,29 @@ registerDynamicRoute('POST', '/api/admin/provider-oauth/keys/:keyId/refresh', as
   })
 })
 
+registerDynamicRoute('POST', '/api/admin/provider-oauth/keys/:keyId/start', async (_config, params) => {
+  await delay()
+  requireAdmin()
+  return createMockResponse({
+    authorization_url: `https://example.com/oauth/authorize?key=${params.keyId}`,
+    redirect_uri: 'https://aether.local/oauth/callback',
+    provider_type: 'codex',
+    instructions: 'Open the authorization URL and paste the callback URL here.'
+  })
+})
+
+registerDynamicRoute('POST', '/api/admin/provider-oauth/keys/:keyId/complete', async (_config, params) => {
+  await delay()
+  requireAdmin()
+  return createMockResponse({
+    provider_type: 'codex',
+    expires_at: Math.floor(Date.now() / 1000) + 24 * 3600,
+    has_refresh_token: true,
+    email: 'oauth-demo@aether.dev',
+    key_id: params.keyId
+  })
+})
+
 registerDynamicRoute('POST', '/api/admin/provider-oauth/providers/:providerId/start', async (_config, params) => {
   await delay()
   requireAdmin()

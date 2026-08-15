@@ -6,6 +6,7 @@ import {
   getOAuthStatusDisplay,
   getOAuthStatusDisplayWithFallback,
   getOAuthStatusTitle,
+  shouldReauthorizeOAuthCredential,
 } from '@/utils/providerKeyStatus'
 
 describe('providerKeyStatus', () => {
@@ -62,6 +63,60 @@ describe('providerKeyStatus', () => {
       isInvalid: true,
       invalidReason: 'Token 续期失败 (400): refresh_token_reused',
     })
+  })
+
+  it('requires a new OAuth login only for invalidated credentials', () => {
+    expect(shouldReauthorizeOAuthCredential({
+      auth_type: 'oauth',
+      status_snapshot: {
+        oauth: { code: 'invalid', requires_reauth: true },
+        account: { code: 'ok', blocked: false },
+        quota: { code: 'ok', exhausted: false },
+      },
+    })).toBe(true)
+
+    expect(shouldReauthorizeOAuthCredential({
+      auth_type: 'oauth',
+      oauth_invalid_reason: '[REFRESH_FAILED] 401 refresh_token_invalidated: Your session has ended.',
+    })).toBe(true)
+
+    expect(shouldReauthorizeOAuthCredential({
+      auth_type: 'oauth',
+      oauth_invalid_reason: '401 refresh_token_invalidated: Your session has ended. Please log in again.',
+    })).toBe(true)
+
+    for (const reason of [
+      'invalid_grant',
+      'refresh_token_expired',
+      'could not validate your refresh token',
+      'refresh token was revoked',
+      'refresh token has already been used to generate a new access token',
+      'refresh_token 无效，请重新登录授权',
+    ]) {
+      expect(shouldReauthorizeOAuthCredential({
+        auth_type: 'oauth',
+        oauth_invalid_reason: reason,
+      })).toBe(true)
+    }
+
+    expect(shouldReauthorizeOAuthCredential({
+      auth_type: 'oauth',
+      status_snapshot: {
+        oauth: { code: 'expired' },
+        account: { code: 'ok', blocked: false },
+        quota: { code: 'ok', exhausted: false },
+      },
+    })).toBe(false)
+
+    expect(shouldReauthorizeOAuthCredential({
+      auth_type: 'oauth',
+      provider_type: 'kiro',
+      status_snapshot: {
+        oauth: { code: 'invalid', requires_reauth: true },
+        account: { code: 'ok', blocked: false },
+        quota: { code: 'ok', exhausted: false },
+      },
+    }, 'kiro')).toBe(false)
   })
 
   it('prefers legacy oauth invalidation over a stale valid snapshot', () => {

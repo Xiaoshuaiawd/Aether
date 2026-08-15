@@ -5,6 +5,8 @@ import OAuthAccountDialog from '@/features/providers/components/OAuthAccountDial
 const endpointMocks = vi.hoisted(() => ({
   startProviderLevelOAuth: vi.fn(),
   completeProviderLevelOAuth: vi.fn(),
+  startProviderKeyOAuth: vi.fn(),
+  completeProviderKeyOAuth: vi.fn(),
   authorizeProviderWithCookie: vi.fn(),
   startProviderCookieAuthorizeTask: vi.fn(),
   getProviderCookieAuthorizeTaskStatus: vi.fn(),
@@ -275,13 +277,14 @@ vi.mock('lucide-vue-next', async () => {
 
 const mountedApps: Array<{ app: App, root: HTMLElement }> = []
 
-function mountDialog(providerType = 'grok') {
+function mountDialog(providerType = 'grok', reauthorizeKeyId: string | null = null) {
   const root = document.createElement('div')
   document.body.appendChild(root)
   const app = createApp(OAuthAccountDialog, {
     open: true,
     providerId: 'provider-1',
     providerType,
+    reauthorizeKeyId,
   })
   app.mount(root)
   mountedApps.push({ app, root })
@@ -315,6 +318,8 @@ describe('OAuthAccountDialog authorization and import', () => {
   beforeEach(() => {
     endpointMocks.startProviderLevelOAuth.mockReset()
     endpointMocks.completeProviderLevelOAuth.mockReset()
+    endpointMocks.startProviderKeyOAuth.mockReset()
+    endpointMocks.completeProviderKeyOAuth.mockReset()
     endpointMocks.authorizeProviderWithCookie.mockReset()
     endpointMocks.startProviderCookieAuthorizeTask.mockReset()
     endpointMocks.getProviderCookieAuthorizeTaskStatus.mockReset()
@@ -333,6 +338,17 @@ describe('OAuthAccountDialog authorization and import', () => {
       redirect_uri: 'https://platform.claude.com/oauth/code/callback',
       provider_type: 'claude_code',
       instructions: '',
+    })
+    endpointMocks.startProviderKeyOAuth.mockResolvedValue({
+      authorization_url: 'https://auth.openai.com/oauth/authorize',
+      redirect_uri: 'http://localhost:1455/auth/callback',
+      provider_type: 'codex',
+      instructions: '',
+    })
+    endpointMocks.completeProviderKeyOAuth.mockResolvedValue({
+      provider_type: 'codex',
+      has_refresh_token: true,
+      email: 'codex@example.com',
     })
     endpointMocks.authorizeProviderWithCookie.mockResolvedValue({
       key_id: 'key-claude-cookie',
@@ -419,6 +435,59 @@ describe('OAuthAccountDialog authorization and import', () => {
     await settle()
 
     expect(getExactButton(root, 'Cookie授权')).toBeFalsy()
+  })
+
+  it('reauthorizes the existing key instead of creating a provider-level account', async () => {
+    const root = mountDialog('codex', 'codex-key-1')
+    await settle()
+    await settle()
+
+    expect(endpointMocks.startProviderKeyOAuth).toHaveBeenCalledWith('codex-key-1')
+    expect(endpointMocks.startProviderLevelOAuth).not.toHaveBeenCalled()
+    expect(root.textContent).not.toContain('Agent Identity')
+
+    const callbackTextarea = root.querySelector<HTMLTextAreaElement>(
+      '[data-testid="oauth-callback-textarea"]',
+    )
+    if (!callbackTextarea) throw new Error('Expected OAuth callback textarea to exist')
+    callbackTextarea.value = 'http://localhost:1455/auth/callback?code=code&state=state'
+    callbackTextarea.dispatchEvent(new Event('input'))
+    await settle()
+
+    getExactButton(root, '验证')?.click()
+    await settle()
+
+    expect(endpointMocks.completeProviderKeyOAuth).toHaveBeenCalledWith('codex-key-1', {
+      callback_url: 'http://localhost:1455/auth/callback?code=code&state=state',
+      proxy_node_id: undefined,
+    })
+    expect(endpointMocks.completeProviderLevelOAuth).not.toHaveBeenCalled()
+    expect(toastMocks.success).toHaveBeenCalled()
+  })
+
+  it('keeps failed key reauthorization isolated from account creation modes', async () => {
+    endpointMocks.startProviderKeyOAuth
+      .mockRejectedValueOnce(new Error('OAuth unavailable'))
+      .mockResolvedValueOnce({
+        authorization_url: 'https://auth.openai.com/oauth/authorize',
+        redirect_uri: 'http://localhost:1455/auth/callback',
+        provider_type: 'codex',
+        instructions: '',
+      })
+
+    const root = mountDialog('codex', 'codex-key-1')
+    await settle()
+    await settle()
+
+    expect(root.textContent).not.toContain('导入账号')
+    expect(root.querySelector('[data-testid="import-textarea"]')).toBeNull()
+    expect(getExactButton(root, '重试')).toBeTruthy()
+
+    getExactButton(root, '重试')?.click()
+    await settle()
+
+    expect(endpointMocks.startProviderKeyOAuth).toHaveBeenCalledTimes(2)
+    expect(root.querySelector('[data-testid="oauth-callback-textarea"]')).toBeTruthy()
   })
 
   it('authorizes a Claude account with a cookie and selected proxy node', async () => {

@@ -1,7 +1,7 @@
 <template>
   <Dialog
     :model-value="isOpen"
-    :title="legacyT('添加账号')"
+    :title="legacyT(isReauthorizing ? '重新授权' : '添加账号')"
     :icon="UserPlus"
     size="md"
     @update:model-value="handleDialogUpdate"
@@ -61,7 +61,7 @@
     <div class="space-y-4">
       <!-- Tab 切换 -->
       <div
-        v-if="showAuthorizationMode"
+        v-if="showAuthorizationMode && !isReauthorizing"
         class="grid rounded-lg border border-border p-0.5 bg-muted/30"
         :class="isCodexProvider || isClaudeCodeProvider ? 'grid-cols-3' : 'grid-cols-2'"
       >
@@ -558,6 +558,26 @@
             </div>
 
             <div
+              v-else-if="oauth.error && !oauth.authorization_url"
+              class="rounded-xl border border-destructive/20 bg-destructive/5 p-5"
+              role="alert"
+            >
+              <div class="flex flex-col items-center space-y-3 text-center">
+                <AlertCircle class="h-5 w-5 text-destructive" />
+                <p class="text-xs text-muted-foreground">
+                  {{ oauth.error }}
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  @click="initOAuth"
+                >
+                  {{ legacyT('重试') }}
+                </Button>
+              </div>
+            </div>
+
+            <div
               v-else-if="oauth.authorization_url"
               class="flex h-full min-h-0 flex-col gap-4"
             >
@@ -609,7 +629,7 @@
 
         <!-- ===== Cookie 授权 ===== -->
         <div
-          v-if="isClaudeCodeProvider"
+          v-if="isClaudeCodeProvider && !isReauthorizing"
           class="flex flex-col gap-3 justify-center transition-opacity duration-150"
           :class="mode === 'cookie' ? 'opacity-100' : 'opacity-0 pointer-events-none'"
           :inert="mode !== 'cookie' ? '' : undefined"
@@ -646,6 +666,7 @@
 
         <!-- ===== 导入授权 ===== -->
         <div
+          v-if="!isReauthorizing"
           class="flex flex-col gap-3 justify-center transition-opacity duration-150"
           :class="mode === 'import' ? 'opacity-100' : 'opacity-0 pointer-events-none'"
           :inert="mode !== 'import' ? '' : undefined"
@@ -777,7 +798,7 @@
 
         <!-- ===== 创建 Agent Identity ===== -->
         <div
-          v-if="isCodexProvider"
+          v-if="isCodexProvider && !isReauthorizing"
           class="flex flex-col gap-3 justify-center transition-opacity duration-150"
           :class="mode === 'agent_identity' ? 'opacity-100' : 'opacity-0 pointer-events-none'"
           :inert="mode !== 'agent_identity' ? '' : undefined"
@@ -870,6 +891,8 @@ import { useTotp } from '@/composables/useTotp'
 import { parseApiError } from '@/utils/errorParser'
 import { useI18n } from '@/i18n'
 import {
+  startProviderKeyOAuth,
+  completeProviderKeyOAuth,
   startProviderLevelOAuth,
   completeProviderLevelOAuth,
   authorizeProviderWithCookie,
@@ -896,6 +919,7 @@ const props = defineProps<{
   open: boolean
   providerId: string | null
   providerType: string | null
+  reauthorizeKeyId?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -972,6 +996,7 @@ interface OAuthState {
   instructions: string
   provider_type: string
   callback_url: string
+  error: string
   starting: boolean
   completing: boolean
 }
@@ -983,6 +1008,7 @@ function createInitialOAuthState(): OAuthState {
     instructions: '',
     provider_type: '',
     callback_url: '',
+    error: '',
     starting: false,
     completing: false,
   }
@@ -1077,6 +1103,7 @@ const isWindsurfProvider = computed(() => (props.providerType || '').toLowerCase
 const isCodexProvider = computed(() => (props.providerType || '').toLowerCase() === 'codex')
 const isClaudeCodeProvider = computed(() => (props.providerType || '').toLowerCase() === 'claude_code')
 const isDeviceBrowserProvider = computed(() => isKiroProvider.value || isWindsurfProvider.value)
+const isReauthorizing = computed(() => Boolean(props.reauthorizeKeyId))
 const showAuthorizationMode = computed(() => !isGrokProvider.value)
 const defaultMode = computed<DialogMode>(() => (isGrokProvider.value ? 'import' : 'oauth'))
 
@@ -1560,9 +1587,12 @@ async function initOAuth() {
   if (oauth.value.starting) return
 
   const requestId = ++oauthInitRequestId
+  oauth.value.error = ''
   oauth.value.starting = true
   try {
-    const resp = await startProviderLevelOAuth(props.providerId)
+    const resp = props.reauthorizeKeyId
+      ? await startProviderKeyOAuth(props.reauthorizeKeyId)
+      : await startProviderLevelOAuth(props.providerId)
     if (requestId !== oauthInitRequestId) return
     oauth.value.authorization_url = resp.authorization_url
     oauth.value.redirect_uri = resp.redirect_uri
@@ -1572,7 +1602,11 @@ async function initOAuth() {
     if (requestId !== oauthInitRequestId) return
     const errorMessage = localizedApiError(err, '初始化授权失败')
     showError(errorMessage, legacyT('错误'))
-    mode.value = 'import'
+    if (isReauthorizing.value) {
+      oauth.value.error = errorMessage
+    } else {
+      mode.value = 'import'
+    }
   } finally {
     if (requestId === oauthInitRequestId) {
       oauth.value.starting = false
@@ -1586,10 +1620,13 @@ async function handleCompleteOAuth() {
   const requestId = ++oauthCompleteRequestId
   oauth.value.completing = true
   try {
-    const result = await completeProviderLevelOAuth(props.providerId, {
+    const payload = {
       callback_url: oauth.value.callback_url.trim(),
       proxy_node_id: selectedProxyNodeId.value || undefined,
-    })
+    }
+    const result = props.reauthorizeKeyId
+      ? await completeProviderKeyOAuth(props.reauthorizeKeyId, payload)
+      : await completeProviderLevelOAuth(props.providerId, payload)
     if (requestId !== oauthCompleteRequestId) return
     success(getOAuthSuccessMessage('授权', result))
     emit('saved')
@@ -2526,7 +2563,7 @@ watch(
 )
 
 watch(
-  () => [props.open, props.providerId, props.providerType] as const,
+  () => [props.open, props.providerId, props.providerType, props.reauthorizeKeyId] as const,
   () => {
     if (props.open && !showAuthorizationMode.value) {
       mode.value = 'import'

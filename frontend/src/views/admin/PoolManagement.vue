@@ -927,7 +927,8 @@
       :open="showImportDialog"
       :provider-id="selectedProviderId"
       :provider-type="selectedProviderType || null"
-      @close="showImportDialog = false"
+      :reauthorize-key-id="reauthorizingOAuthKeyId"
+      @close="handleAccountDialogClosed"
       @saved="handleAccountDialogSaved"
     />
     <PoolSchedulingDialog
@@ -1155,6 +1156,7 @@ import {
   getOAuthRefreshButtonTitle as resolveOAuthRefreshButtonTitle,
   getOAuthStatusDisplayWithFallback,
   getOAuthStatusTitle as resolveOAuthStatusTitle,
+  shouldReauthorizeOAuthCredential,
 } from '@/utils/providerKeyStatus'
 import {
   getGeminiCliAccountCreditsText,
@@ -1856,6 +1858,7 @@ const sortOrder = ref<PoolManagementSortOrder>(restoredViewState.sortOrder)
 const hasPoolKeyFilters = computed(() => searchQuery.value.trim().length > 0 || statusFilter.value !== 'all')
 const MANUAL_QUOTA_REFRESH_COOLDOWN_SECONDS = 5 * 60
 const refreshingOAuthKeyId = ref<string | null>(null)
+const reauthorizingOAuthKeyId = ref<string | null>(null)
 const resettingCycleKeyId = ref<string | null>(null)
 const savingProxyKeyId = ref<string | null>(null)
 const proxyDesktopPopoverOpenKeyId = ref<string | null>(null)
@@ -2759,6 +2762,12 @@ async function downloadRefreshToken(key: PoolKeyDetail) {
 async function handleRefreshOAuth(key: PoolKeyDetail) {
   if (refreshingOAuthKeyId.value) return
 
+  if (shouldReauthorizeOAuthCredential(key, selectedProviderType.value)) {
+    reauthorizingOAuthKeyId.value = key.key_id
+    showImportDialog.value = true
+    return
+  }
+
   refreshingOAuthKeyId.value = key.key_id
   try {
     const result = await refreshProviderOAuth(key.key_id)
@@ -3019,9 +3028,15 @@ async function handleAccountBatchChanged(): Promise<void> {
 
 async function handleAccountDialogSaved() {
   showImportDialog.value = false
+  reauthorizingOAuthKeyId.value = null
   await Promise.all([loadKeys({ silent: true }), loadOverview({ silent: true })])
   // 导入账号后补一次静默额度刷新，避免新账号在列表里暂无额度信息
   await refreshCurrentPageQuotaInBackground({ silent: true, reloadAfter: 'silent' })
+}
+
+function handleAccountDialogClosed() {
+  showImportDialog.value = false
+  reauthorizingOAuthKeyId.value = null
 }
 
 // --- Formatting ---

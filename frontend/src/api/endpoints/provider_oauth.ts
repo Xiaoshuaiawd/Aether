@@ -234,6 +234,19 @@ export async function refreshProviderOAuth(keyId: string): Promise<ProviderOAuth
   return resp.data
 }
 
+export async function startProviderKeyOAuth(keyId: string): Promise<ProviderOAuthStartResponse> {
+  const resp = await client.post(`/api/admin/provider-oauth/keys/${keyId}/start`)
+  return resp.data
+}
+
+export async function completeProviderKeyOAuth(
+  keyId: string,
+  data: ProviderOAuthCompleteRequest,
+): Promise<ProviderOAuthCompleteResponse> {
+  const resp = await client.post(`/api/admin/provider-oauth/keys/${keyId}/complete`, data)
+  return resp.data
+}
+
 // Provider-level OAuth (不需要预先创建 key)
 
 export async function startProviderLevelOAuth(providerId: string): Promise<ProviderOAuthStartResponse> {

@@ -457,12 +457,21 @@ vi.mock('@/features/providers/components/OAuthKeyEditDialog.vue', async () => {
   }
 })
 vi.mock('@/features/providers/components/OAuthAccountDialog.vue', async () => {
-  const { defineComponent } = await import('vue')
+  const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({
       name: 'OAuthAccountDialogStub',
-      setup() {
-        return () => null
+      props: {
+        open: Boolean,
+        reauthorizeKeyId: String,
+      },
+      setup(props) {
+        return () => props.open
+          ? h('div', {
+              'data-testid': 'oauth-account-dialog',
+              'data-reauthorize-key-id': props.reauthorizeKeyId || '',
+            })
+          : null
       },
     }),
   }
@@ -1057,6 +1066,38 @@ describe('PoolManagement Codex cycle stats mode', () => {
     expect(endpointMocks.refreshProviderOAuth).toHaveBeenCalledWith(oauthKey.key_id)
     expect(endpointMocks.listPoolKeys).toHaveBeenCalledTimes(2)
     expect(root.textContent).not.toContain(oauthKey.key_name)
+  })
+
+  it('opens key-level OAuth reauthorization for an invalidated account', async () => {
+    const oauthKey = createPoolKey('codex', {
+      auth_type: 'oauth',
+      oauth_managed: true,
+      can_refresh_oauth: true,
+      status_snapshot: {
+        ...createPoolKey('codex').status_snapshot,
+        oauth: {
+          code: 'invalid',
+          reason: '401 refresh_token_invalidated: Your session has ended.',
+          requires_reauth: true,
+        },
+      },
+    })
+    endpointMocks.getPoolOverview.mockResolvedValue({ items: [createOverview('codex')] })
+    endpointMocks.listPoolKeys.mockResolvedValue(createKeyPage(oauthKey))
+    endpointMocks.getProvider.mockResolvedValue(createProvider('codex'))
+
+    const root = mountPoolManagement()
+    await settle()
+
+    const refreshButton = Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
+      .find(button => button.title === '重新授权')
+    expect(refreshButton).not.toBeUndefined()
+    refreshButton?.click()
+    await settle()
+
+    expect(endpointMocks.refreshProviderOAuth).not.toHaveBeenCalled()
+    expect(root.querySelector('[data-testid="oauth-account-dialog"]')
+      ?.getAttribute('data-reauthorize-key-id')).toBe(oauthKey.key_id)
   })
 
   it('hides the stats mode switch for non-Codex providers and keeps account totals', async () => {

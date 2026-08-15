@@ -291,6 +291,54 @@ export function getOAuthRefreshButtonTitle(
   return '刷新 Token'
 }
 
+const KEY_LEVEL_OAUTH_PROVIDER_TYPES = new Set([
+  'claude_code',
+  'codex',
+  'chatgpt_web',
+  'gemini_cli',
+  'antigravity',
+])
+
+function isLegacyRefreshTokenInvalidation(reason: string): boolean {
+  const lowered = reason.toLowerCase()
+  if (
+    lowered.includes('invalid_grant')
+    || lowered.includes('refresh_token_invalidated')
+    || lowered.includes('refresh_token_reused')
+    || lowered.includes('invalid_refresh_token')
+    || lowered.includes('refresh_token_expired')
+    || lowered.includes('could not validate your refresh token')
+    || lowered.includes('already been used to generate a new access token')
+    || lowered.includes('refresh_token 无效')
+  ) {
+    return true
+  }
+
+  return lowered.includes('refresh token')
+    && ['expired', 'revoked', 'invalid', 'invalidated', 'reused']
+      .some(keyword => lowered.includes(keyword))
+}
+
+export function shouldReauthorizeOAuthCredential(
+  input: ProviderKeyStatusCarrier,
+  providerType?: string | null,
+): boolean {
+  const resolvedProviderType = normalizeText(providerType) ?? normalizeText(input.provider_type)
+  if (resolvedProviderType && !KEY_LEVEL_OAUTH_PROVIDER_TYPES.has(resolvedProviderType)) {
+    return false
+  }
+
+  const oauth = input.status_snapshot?.oauth
+  const code = normalizeText(oauth?.code)
+  if (code === 'invalid' || code === 'reauth_required' || oauth?.requires_reauth === true) {
+    return true
+  }
+
+  const legacyReason = normalizeText(input.oauth_invalid_reason)
+  if (isRefreshFailedReason(legacyReason)) return true
+  return legacyReason ? isLegacyRefreshTokenInvalidation(legacyReason) : false
+}
+
 export function getAccountStatusTitle(input: ProviderKeyStatusCarrier): string {
   const account = getAccountStatusDisplay(input)
   if (!account.blocked || !account.label) return ''
