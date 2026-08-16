@@ -66,9 +66,9 @@
     {
       "source_path": "core/codex_oauth.py",
       "source_sha256": "89c7f6299bab23132cec52405fca001a16bde86a7924fc3c5c751fd7c554a297",
-      "status": "verbatim",
+      "status": "patched",
       "vendored_path": "aether_worker/upstream/core/codex_oauth.py",
-      "vendored_sha256": "89c7f6299bab23132cec52405fca001a16bde86a7924fc3c5c751fd7c554a297"
+      "vendored_sha256": "587af663fee503d41c98b27e2d8defcfcdd7af133835927228109ae07a06b5ce"
     },
     {
       "source_path": "core/humanize.py",
@@ -80,9 +80,9 @@
     {
       "source_path": "core/openai_auth.py",
       "source_sha256": "aa34d0f01877e2b2f1db1d156566210d75502645130f78d3a113d873ae807f2f",
-      "status": "verbatim",
+      "status": "patched",
       "vendored_path": "aether_worker/upstream/core/openai_auth.py",
-      "vendored_sha256": "aa34d0f01877e2b2f1db1d156566210d75502645130f78d3a113d873ae807f2f"
+      "vendored_sha256": "1af7fe4d7291ead8f15a01d755aaedf7e53c72ea70723b02ead8834e347c7978"
     },
     {
       "source_path": "core/otp_utils.py",
@@ -108,9 +108,9 @@
     {
       "source_path": "core/session.py",
       "source_sha256": "34bf257b8ef936ed9d939bea824808afd569feb30f0dec860d24fd4f2da83342",
-      "status": "verbatim",
+      "status": "patched",
       "vendored_path": "aether_worker/upstream/core/session.py",
-      "vendored_sha256": "34bf257b8ef936ed9d939bea824808afd569feb30f0dec860d24fd4f2da83342"
+      "vendored_sha256": "2edbc5930e2e6f1e6daba676779b96e7b8300cdf8383398a77421aa522650e42"
     },
     {
       "source_path": "sentinel/sdk.js",

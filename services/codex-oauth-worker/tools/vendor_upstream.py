@@ -123,7 +123,69 @@ def _source_bytes(source: Path, relative: str) -> bytes:
 def _vendored_bytes(relative: str, source_data: bytes) -> tuple[bytes, str]:
     if relative == "config/__init__.py":
         return COMPAT_CONFIG_INIT, "patched"
+    if relative == "core/openai_auth.py":
+        text = source_data.decode("utf-8")
+        text = _replace_once(
+            text,
+            "def network_preflight(session: BrowserSession) -> None:\n",
+            "def network_preflight(session: BrowserSession) -> tuple[tuple[str, int], ...]:\n",
+            relative,
+        )
+        text = _replace_once(
+            text,
+            "    for label, fn in checks:\n",
+            "    completed = []\n    for label, fn in checks:\n",
+            relative,
+        )
+        text = _replace_once(
+            text,
+            "                    raise RuntimeError(f\"{label} status={resp.status_code}, body={(getattr(resp, 'text', '') or '')[:180]}\")\n                break\n",
+            "                    raise RuntimeError(f\"{label} status={resp.status_code}, body={(getattr(resp, 'text', '') or '')[:180]}\")\n                completed.append((label, int(resp.status_code)))\n                break\n",
+            relative,
+        )
+        text = _replace_once(
+            text,
+            "        else:\n            raise last_exc if last_exc else RuntimeError(f\"[预检] {label} 未完成\")\n\n\ndef follow_authorize",
+            "        else:\n            raise last_exc if last_exc else RuntimeError(f\"[预检] {label} 未完成\")\n    return tuple(completed)\n\n\ndef follow_authorize",
+            relative,
+        )
+        return text.encode("utf-8"), "patched"
+    if relative == "core/codex_oauth.py":
+        text = source_data.decode("utf-8")
+        replacements = (
+            (
+                "    except Exception:\n        pass\n\n\ndef _bootstrap_session_with_retry(",
+                "    except Exception:\n        pass\n\n\ndef _report_aether_stage(callback, stage: str) -> None:\n    if callback is not None:\n        callback(stage)\n\n\ndef _bootstrap_session_with_retry(",
+            ),
+            ("    proxy: str | None,\n) -> BrowserSession:\n", "    proxy: str | None,\n    aether_preflight=None,\n) -> BrowserSession:\n"),
+            ("        session = BrowserSession(proxy=proxy)\n", "        session = BrowserSession(proxy=proxy if proxy is not None else \"\")\n"),
+            ("        try:\n            _bootstrap_authorize(session, state, code_challenge, auth_url=auth_url)\n", "        try:\n            if aether_preflight is not None:\n                aether_preflight(session)\n            _bootstrap_authorize(session, state, code_challenge, auth_url=auth_url)\n"),
+            ("    otp_fetch_delay_seconds: float = 0,\n) -> dict:\n", "    otp_fetch_delay_seconds: float = 0,\n    aether_preflight=None,\n    aether_stage_callback=None,\n) -> dict:\n"),
+            ("        # 2. 直接建立 Codex 授权会话。避免额外请求 chatgpt.com/login 被边缘拦截。\n        human_delay(\"navigate\")\n", "        # 2. 直接建立 Codex 授权会话。避免额外请求 chatgpt.com/login 被边缘拦截。\n        _report_aether_stage(aether_stage_callback, \"network_preflight\")\n        human_delay(\"navigate\")\n"),
+            ("            proxy=proxy,\n        )\n", "            proxy=proxy,\n            aether_preflight=aether_preflight,\n        )\n"),
+            ("        # 3. 提交邮箱（触发邮箱 OTP）\n        otp_after_ts = time.time()\n", "        # 3. 提交邮箱（触发邮箱 OTP）\n        _report_aether_stage(aether_stage_callback, \"sending_otp\")\n        otp_after_ts = time.time()\n"),
+            ("        for email_otp_attempt in range(1, max_email_otp_attempts + 1):\n            logger.info", "        for email_otp_attempt in range(1, max_email_otp_attempts + 1):\n            _report_aether_stage(aether_stage_callback, \"waiting_mail\")\n            logger.info"),
+            ("        # 5. 纯协议邮箱 OTP 验证成功后直接跟随响应返回的授权链接，不申请手机号。\n        otp_response", "        # 5. 纯协议邮箱 OTP 验证成功后直接跟随响应返回的授权链接，不申请手机号。\n        _report_aether_stage(aether_stage_callback, \"validating_otp\")\n        otp_response"),
+        )
+        for old, new in replacements:
+            text = _replace_once(text, old, new, relative)
+        return text.encode("utf-8"), "patched"
+    if relative == "core/session.py":
+        text = source_data.decode("utf-8")
+        text = _replace_once(
+            text,
+            "        return out\n\n    def _observe_cf_cookie_changes",
+            "        return out\n\n    def close(self) -> None:\n        \"\"\"Close the underlying curl Session through the Aether ownership boundary.\"\"\"\n        self.session.close()\n\n    def _observe_cf_cookie_changes",
+            relative,
+        )
+        return text.encode("utf-8"), "patched"
     return source_data, "verbatim"
+
+
+def _replace_once(text: str, old: str, new: str, relative: str) -> str:
+    if text.count(old) != 1:
+        raise RuntimeError(f"expected exactly one patch anchor in {relative}: {old[:80]!r}")
+    return text.replace(old, new, 1)
 
 
 def _expected_manifest(source: Path) -> dict:

@@ -1,28 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Protocol
-
-from curl_cffi.requests import Session
 
 from .models import RecoveryStage, WorkerFailure
+from .protocol_session import create_protocol_session
+from .upstream_loader import load_upstream
 
 
-SENTINEL_VERSION = "20260219f9f6"
-PREFLIGHT_TARGETS = (
-    ("chatgpt", "https://chatgpt.com/login", "network_chatgpt_403"),
-    ("auth", "https://auth.openai.com/log-in", "network_auth_403"),
-    (
-        "sentinel",
-        f"https://sentinel.openai.com/backend-api/sentinel/frame.html?sv={SENTINEL_VERSION}",
-        "network_sentinel_403",
-    ),
-)
-
-
-class HttpSession(Protocol):
-    def get(self, url: str, **kwargs): ...
-    def close(self) -> None: ...
+_upstream = load_upstream()
+_network_preflight = _upstream.openai_auth.network_preflight
+_request_sentinel = _upstream.openai_auth.request_sentinel_token
+_build_sentinel = _upstream.openai_auth.build_sentinel_header
 
 
 @dataclass(frozen=True)
@@ -35,81 +23,86 @@ class PreflightCheck:
 @dataclass(frozen=True)
 class PreflightResult:
     checks: tuple[PreflightCheck, ...]
-    session: HttpSession
+    session: object
 
 
-def create_openai_session(proxy: str | None) -> Session:
-    session = Session(
-        impersonate="chrome",
-        proxies={"http": proxy, "https": proxy} if proxy else {"all": ""},
+def _network_failure(error: Exception) -> WorkerFailure:
+    text = str(error).lower()
+    if "403" in text:
+        if "chatgpt" in text:
+            code = "network_chatgpt_403"
+        elif "sentinel" in text:
+            code = "network_sentinel_403"
+        else:
+            code = "network_auth_403"
+        return WorkerFailure(
+            code,
+            "OpenAI 网络预检返回 403",
+            stage=RecoveryStage.NETWORK_PREFLIGHT,
+            http_status=403,
+        )
+    return WorkerFailure(
+        "network_proxy_unreachable",
+        "OpenAI 网络预检连接失败",
+        stage=RecoveryStage.NETWORK_PREFLIGHT,
     )
-    session.timeout = 30
-    return session
 
 
-def run_preflight(
-    proxy: str | None,
-    *,
-    session_factory: Callable[[str | None], HttpSession] = create_openai_session,
-    sentinel_runner: Callable[[HttpSession], object] | None = None,
-) -> PreflightResult:
+def run_full_preflight(session) -> tuple[PreflightCheck, ...]:
+    """Run the full vendored preflight without taking ownership of the Session."""
     try:
-        session = session_factory(proxy)
+        source_checks = _network_preflight(session) or ()
+    except WorkerFailure:
+        raise
+    except Exception as error:
+        raise _network_failure(error) from error
+
+    checks = tuple(
+        PreflightCheck(name=str(name).removesuffix("-login").removesuffix("-frame"), ok=True, http_status=int(status))
+        for name, status in source_checks
+    )
+    try:
+        challenge = _request_sentinel(session, "authorize_continue")
+        _build_sentinel(session, challenge, "authorize_continue")
+    except WorkerFailure as error:
+        if error.http_status == 403 or error.code == "risk_controlled":
+            raise WorkerFailure(
+                "network_sentinel_403",
+                "Sentinel requirements 出口返回 403",
+                stage=RecoveryStage.NETWORK_PREFLIGHT,
+                http_status=error.http_status or 403,
+            ) from error
+        raise
+    except Exception as error:
+        text = str(error).lower()
+        if "403" in text:
+            raise WorkerFailure(
+                "network_sentinel_403",
+                "Sentinel requirements 出口返回 403",
+                stage=RecoveryStage.NETWORK_PREFLIGHT,
+                http_status=403,
+            ) from error
+        raise WorkerFailure(
+            "network_proxy_unreachable",
+            "Sentinel requirements 请求失败",
+            stage=RecoveryStage.NETWORK_PREFLIGHT,
+        ) from error
+
+    return (*checks, PreflightCheck("sentinel-requirements", True, 200))
+
+
+def run_preflight(proxy: str | None) -> PreflightResult:
+    """Standalone preflight entry point; caller owns and closes the returned Session."""
+    try:
+        session = create_protocol_session(proxy)
     except Exception as error:
         raise WorkerFailure(
             "network_proxy_unreachable",
             "OAuth Worker 代理连接失败" if proxy else "服务器网络连接失败",
             stage=RecoveryStage.NETWORK_PREFLIGHT,
         ) from error
-
-    checks: list[PreflightCheck] = []
     try:
-        for name, url, forbidden_code in PREFLIGHT_TARGETS:
-            try:
-                response = session.get(
-                    url,
-                    headers={"Accept": "text/html,application/xhtml+xml"},
-                    allow_redirects=True,
-                    timeout=30,
-                )
-            except Exception as error:
-                raise WorkerFailure(
-                    "network_proxy_unreachable",
-                    f"{name} 网络连接失败",
-                    stage=RecoveryStage.NETWORK_PREFLIGHT,
-                ) from error
-            status = int(getattr(response, "status_code", 0) or 0)
-            checks.append(PreflightCheck(name, status < 400, status or None))
-            if status == 403:
-                raise WorkerFailure(
-                    forbidden_code,
-                    f"{name} 出口返回 403",
-                    stage=RecoveryStage.NETWORK_PREFLIGHT,
-                    http_status=403,
-                )
-            if status >= 400:
-                raise WorkerFailure(
-                    "network_proxy_unreachable",
-                    f"{name} 预检失败（HTTP {status}）",
-                    stage=RecoveryStage.NETWORK_PREFLIGHT,
-                    http_status=status,
-                )
-        if sentinel_runner is None:
-            from .protocol.sentinel import build_sentinel_headers
-
-            sentinel_runner = build_sentinel_headers
-        try:
-            sentinel_runner(session)
-        except WorkerFailure as error:
-            if error.http_status == 403 or error.code == "risk_controlled":
-                raise WorkerFailure(
-                    "network_sentinel_403",
-                    "sentinel requirements 出口返回 403",
-                    stage=RecoveryStage.NETWORK_PREFLIGHT,
-                    http_status=error.http_status or 403,
-                ) from error
-            raise
-        return PreflightResult(tuple(checks), session)
+        return PreflightResult(run_full_preflight(session), session)
     except Exception:
-        session.close()
+        session.session.close()
         raise

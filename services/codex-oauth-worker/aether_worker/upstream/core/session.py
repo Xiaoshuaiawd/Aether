@@ -123,6 +123,10 @@ class BrowserSession:
             pass
         return out
 
+    def close(self) -> None:
+        """Close the underlying curl Session through the Aether ownership boundary."""
+        self.session.close()
+
     def _observe_cf_cookie_changes(self, url: str) -> None:
         current = self.cf_cookie_snapshot()
         if current != getattr(self, "_cf_cookie_seen", {}):

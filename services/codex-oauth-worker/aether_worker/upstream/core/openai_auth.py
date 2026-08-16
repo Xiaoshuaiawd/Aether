@@ -142,7 +142,7 @@ def _is_transient_network_error(exc: Exception) -> bool:
     return any(k in msg for k in transient_keywords)
 
 
-def network_preflight(session: BrowserSession) -> None:
+def network_preflight(session: BrowserSession) -> tuple[tuple[str, int], ...]:
     """
     注册前网络预检：只建立边缘节点/cookie/基础连通性，不携带邮箱、不触发 OTP。
 
@@ -166,6 +166,7 @@ def network_preflight(session: BrowserSession) -> None:
             allow_redirects=True,
         )),
     ]
+    completed = []
     for label, fn in checks:
         last_exc = None
         for attempt in range(1, _FOLLOW_AUTH_MAX_ATTEMPTS + 1):
@@ -174,6 +175,7 @@ def network_preflight(session: BrowserSession) -> None:
                 resp = fn()
                 if getattr(resp, "status_code", 0) >= 400:
                     raise RuntimeError(f"{label} status={resp.status_code}, body={(getattr(resp, 'text', '') or '')[:180]}")
+                completed.append((label, int(resp.status_code)))
                 break
             except Exception as exc:
                 last_exc = exc
@@ -184,6 +186,7 @@ def network_preflight(session: BrowserSession) -> None:
                 time.sleep(backoff)
         else:
             raise last_exc if last_exc else RuntimeError(f"[预检] {label} 未完成")
+    return tuple(completed)
 
 
 def follow_authorize(session: BrowserSession, authorize_url: str) -> str:

@@ -848,19 +848,25 @@ def _close_browser_session(session: BrowserSession | None) -> None:
         pass
 
 
+def _report_aether_stage(callback, stage: str) -> None:
+    if callback is not None:
+        callback(stage)
+
+
 def _bootstrap_session_with_retry(
     *,
     state: str,
     code_challenge: str | None,
     auth_url: str | None,
     proxy: str | None,
+    aether_preflight=None,
 ) -> BrowserSession:
     """创建会话并建立授权页上下文；网络层失败时废弃该会话后重试。"""
     session = None
     last_exc = None
     for attempt in range(1, _BOOTSTRAP_SESSION_MAX_ATTEMPTS + 1):
         _close_browser_session(session)
-        session = BrowserSession(proxy=proxy)
+        session = BrowserSession(proxy=proxy if proxy is not None else "")
         logger.info(
             "[Codex] 授权会话创建完成：proxy=%s device_id=%s（网络预检第 %s/%s 次）",
             session.proxy or "配置随机/直连",
@@ -869,6 +875,8 @@ def _bootstrap_session_with_retry(
             _BOOTSTRAP_SESSION_MAX_ATTEMPTS,
         )
         try:
+            if aether_preflight is not None:
+                aether_preflight(session)
             _bootstrap_authorize(session, state, code_challenge, auth_url=auth_url)
             return session
         except Exception as exc:
@@ -1613,6 +1621,8 @@ def run_codex_oauth(
     driver_override: str | None = None,
     auth_source_override: str | None = None,
     otp_fetch_delay_seconds: float = 0,
+    aether_preflight=None,
+    aether_stage_callback=None,
 ) -> dict:
     """
     注册成功后的 Codex OAuth 授权入口（全新 session + 接码方案）。
@@ -1723,6 +1733,7 @@ def run_codex_oauth(
             raise RuntimeError(f"[Codex] 不支持的 CODEX_AUTH_URL_SOURCE={auth_source!r}")
 
         # 2. 直接建立 Codex 授权会话。避免额外请求 chatgpt.com/login 被边缘拦截。
+        _report_aether_stage(aether_stage_callback, "network_preflight")
         human_delay("navigate")
 
         session = _bootstrap_session_with_retry(
@@ -1730,10 +1741,12 @@ def run_codex_oauth(
             code_challenge=code_challenge,
             auth_url=auth_url,
             proxy=proxy,
+            aether_preflight=aether_preflight,
         )
         human_delay("navigate")
 
         # 3. 提交邮箱（触发邮箱 OTP）
+        _report_aether_stage(aether_stage_callback, "sending_otp")
         otp_after_ts = time.time()
         _submit_email(session, email)
         otp_sent_monotonic = time.monotonic()
@@ -1747,6 +1760,7 @@ def run_codex_oauth(
             logger.info("[Codex] OTP 发送后等待 %.1fs 再取件", remaining_delay)
             time.sleep(remaining_delay)
         for email_otp_attempt in range(1, max_email_otp_attempts + 1):
+            _report_aether_stage(aether_stage_callback, "waiting_mail")
             logger.info(f"[Codex] 等待邮箱 OTP：{email}（第 {email_otp_attempt}/{max_email_otp_attempts} 次）")
             try:
                 email_otp = otp_provider(email, after_ts=otp_after_ts)
@@ -1768,6 +1782,7 @@ def run_codex_oauth(
         human_delay("otp_input")
 
         # 5. 纯协议邮箱 OTP 验证成功后直接跟随响应返回的授权链接，不申请手机号。
+        _report_aether_stage(aether_stage_callback, "validating_otp")
         otp_response = _submit_email_otp(session, email_otp)
         authorization_callback_pending = True
         human_delay("api")

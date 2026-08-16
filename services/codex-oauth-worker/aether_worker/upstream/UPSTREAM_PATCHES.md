@@ -12,6 +12,27 @@ it with a minimal compatibility initializer that exposes only the constants and 
 configuration modules consumed by the protocol dependency closure. It does not call
 `load_env()` and does not expose an excluded runtime entry point.
 
+### `core/openai_auth.py`
+
+`network_preflight()` retains the complete source request/retry behavior and now returns
+the successful node names and HTTP statuses. Aether uses that metadata for its existing
+private preflight API without creating another Session or replaying the requests.
+
+### `core/session.py`
+
+Adds a `close()` ownership boundary that delegates to the source object's underlying
+curl Session. It does not alter Session construction, identity, cookies, headers,
+fingerprinting, proxy behavior, or circuit breaking.
+
+### `core/codex_oauth.py`
+
+The source local/protocol path accepts two optional Aether callbacks. The preflight hook
+runs after each complete `BrowserSession` is created and before authorize bootstrap; a
+failed retry creates a new Session with the exact same proxy policy and repeats both.
+The stage hook reports only stable stage names. Explicit direct mode uses `proxy=""` so
+the source proxy pool can never be selected accidentally. No source protocol step is
+removed by these hooks.
+
 ## Aether compatibility files
 
 ### `core/sms_provider.py`
