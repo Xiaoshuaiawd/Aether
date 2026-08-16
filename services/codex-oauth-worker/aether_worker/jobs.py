@@ -23,14 +23,12 @@ TERMINAL_TTL_SECONDS = 15 * 60
 
 
 def run_recovery(
-    _request: RecoveryRequest,
-    _report_stage: Callable[[str, str | None], None],
+    request: RecoveryRequest,
+    report_stage: Callable[[str, str | None], None],
 ) -> OAuthCredentials:
-    raise WorkerFailure(
-        "internal_error",
-        "OAuth 协议执行器尚未初始化",
-        stage=RecoveryStage.FAILED,
-    )
+    from .oauth import recover_codex
+
+    return recover_codex(request, report_stage)
 
 
 @dataclass
@@ -176,4 +174,3 @@ class JobRegistry:
 
 
 registry = JobRegistry()
-

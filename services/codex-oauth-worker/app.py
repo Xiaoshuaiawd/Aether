@@ -35,14 +35,29 @@ def create_app(*, testing: bool = False) -> Flask:
 
     @app.post("/v1/preflight")
     def preflight():
-        return jsonify(
-            ok=False,
-            status="failed",
-            stage="network_preflight",
-            error_code="internal_error",
-            message="网络预检执行器尚未初始化",
-            http_status=None,
-        ), 503
+        from aether_worker.models import WorkerFailure
+        from aether_worker.preflight import run_preflight
+
+        payload = request.get_json(silent=True) or {}
+        proxy = payload.get("proxy") if isinstance(payload, dict) else None
+        try:
+            result = run_preflight(proxy)
+            result.session.close()
+            return jsonify(
+                ok=True,
+                status="succeeded",
+                stage="network_preflight",
+                checks=[check.__dict__ for check in result.checks],
+            )
+        except WorkerFailure as error:
+            return jsonify(
+                ok=False,
+                status="failed",
+                stage=error.stage,
+                error_code=error.code,
+                message=error.safe_message,
+                http_status=error.http_status,
+            ), 422
 
     @app.post("/v1/recoveries")
     def start_recovery():
@@ -85,4 +100,3 @@ app = create_app()
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8090)
-
