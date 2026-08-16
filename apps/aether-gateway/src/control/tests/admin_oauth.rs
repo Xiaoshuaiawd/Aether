@@ -1,6 +1,8 @@
 use http::Uri;
 
 use crate::control::management_token_required_permission;
+use crate::control::GatewayPublicRequestContext;
+use crate::handlers::shared::local_proxy_route_requires_buffered_body;
 
 use super::{classify_control_route, headers};
 
@@ -234,6 +236,39 @@ fn classifies_admin_provider_oauth_maintenance_routes_as_admin_proxy_route() {
             Some(expected_required_permission)
         );
         assert!(!decision.is_execution_runtime_candidate());
+    }
+}
+
+#[test]
+fn codex_oauth_recovery_write_routes_buffer_request_body() {
+    let headers = headers(&[]);
+    let routes = [
+        (
+            http::Method::POST,
+            "/api/admin/provider-oauth/codex/mail-credentials/import",
+        ),
+        (
+            http::Method::PUT,
+            "/api/admin/provider-oauth/codex/worker-settings",
+        ),
+    ];
+
+    for (method, path) in routes {
+        let uri: Uri = path.parse().expect("uri should parse");
+        let decision =
+            classify_control_route(&method, &uri, &headers).expect("route should classify");
+        let context = GatewayPublicRequestContext::from_request_parts(
+            "trace-codex-oauth-recovery-write",
+            &method,
+            &uri,
+            &headers,
+            Some(decision),
+        );
+
+        assert!(
+            local_proxy_route_requires_buffered_body(&context),
+            "{method} {path} should buffer request body"
+        );
     }
 }
 
