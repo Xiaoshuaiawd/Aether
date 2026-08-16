@@ -1,0 +1,131 @@
+{
+  "files": [
+    {
+      "source_path": "LICENSE",
+      "source_sha256": "58b3e5f0a7b815124c42eb4b436a0966c71fc7c390b69a0879828a20ef0e106c",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/LICENSE",
+      "vendored_sha256": "58b3e5f0a7b815124c42eb4b436a0966c71fc7c390b69a0879828a20ef0e106c"
+    },
+    {
+      "source_path": "config/__init__.py",
+      "source_sha256": "342bdae1d1e1c4f72c24e92a73384be591174e1503ae4e2c627e15a80cb65626",
+      "status": "patched",
+      "vendored_path": "aether_worker/upstream/config/__init__.py",
+      "vendored_sha256": "e71ef26fae19bafaf6ea82bc42cd579104b52a522b6fd6a25f41cc1f39aa97cc"
+    },
+    {
+      "source_path": "config/browser.py",
+      "source_sha256": "cfe73fcd84b0110ab50583f053af33c3fed074890d0f01cc1076eb74a7433634",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/config/browser.py",
+      "vendored_sha256": "cfe73fcd84b0110ab50583f053af33c3fed074890d0f01cc1076eb74a7433634"
+    },
+    {
+      "source_path": "config/codex.py",
+      "source_sha256": "79a11af1e0aba83cf4dcc253c1931418e523d991c6e98b8445f631baea64c324",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/config/codex.py",
+      "vendored_sha256": "79a11af1e0aba83cf4dcc253c1931418e523d991c6e98b8445f631baea64c324"
+    },
+    {
+      "source_path": "config/env_loader.py",
+      "source_sha256": "d4334bb1d24e2d4d46fa584a9dfa3b071b7518d44b1ea52a3a52135f118bf55e",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/config/env_loader.py",
+      "vendored_sha256": "d4334bb1d24e2d4d46fa584a9dfa3b071b7518d44b1ea52a3a52135f118bf55e"
+    },
+    {
+      "source_path": "config/humanize.py",
+      "source_sha256": "619abfbdbe939fe66269735ad26a3910f07d77d4727c7e6f59e19bb6a2f38662",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/config/humanize.py",
+      "vendored_sha256": "619abfbdbe939fe66269735ad26a3910f07d77d4727c7e6f59e19bb6a2f38662"
+    },
+    {
+      "source_path": "config/openai_protocol.py",
+      "source_sha256": "18fbcb60eb3ba19977323a9887f9b1cf8ea658340fbc542ec5f77720713ebbaa",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/config/openai_protocol.py",
+      "vendored_sha256": "18fbcb60eb3ba19977323a9887f9b1cf8ea658340fbc542ec5f77720713ebbaa"
+    },
+    {
+      "source_path": "config/proxy.py",
+      "source_sha256": "30386ff741f10d9a0393393dda3ac830a1acbb11aa117246fa28d2e827604aea",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/config/proxy.py",
+      "vendored_sha256": "30386ff741f10d9a0393393dda3ac830a1acbb11aa117246fa28d2e827604aea"
+    },
+    {
+      "source_path": "core/__init__.py",
+      "source_sha256": "8b084a9f378124b2b1a51563bf3c22444eb7ff33692017da28b2136ae56987ed",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/core/__init__.py",
+      "vendored_sha256": "8b084a9f378124b2b1a51563bf3c22444eb7ff33692017da28b2136ae56987ed"
+    },
+    {
+      "source_path": "core/codex_oauth.py",
+      "source_sha256": "89c7f6299bab23132cec52405fca001a16bde86a7924fc3c5c751fd7c554a297",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/core/codex_oauth.py",
+      "vendored_sha256": "89c7f6299bab23132cec52405fca001a16bde86a7924fc3c5c751fd7c554a297"
+    },
+    {
+      "source_path": "core/humanize.py",
+      "source_sha256": "1203ede335121b99976b2c5c46faaaa0c35615bcce3dab3c4abec78e0a6c31e9",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/core/humanize.py",
+      "vendored_sha256": "1203ede335121b99976b2c5c46faaaa0c35615bcce3dab3c4abec78e0a6c31e9"
+    },
+    {
+      "source_path": "core/openai_auth.py",
+      "source_sha256": "aa34d0f01877e2b2f1db1d156566210d75502645130f78d3a113d873ae807f2f",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/core/openai_auth.py",
+      "vendored_sha256": "aa34d0f01877e2b2f1db1d156566210d75502645130f78d3a113d873ae807f2f"
+    },
+    {
+      "source_path": "core/otp_utils.py",
+      "source_sha256": "ae25fd05c3dda0a17c6856ebb483490194d09802cc9f7aaf9a8e57cf0340bd0c",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/core/otp_utils.py",
+      "vendored_sha256": "ae25fd05c3dda0a17c6856ebb483490194d09802cc9f7aaf9a8e57cf0340bd0c"
+    },
+    {
+      "source_path": "core/sentinel.py",
+      "source_sha256": "8849e11da108401bd008efbd7d5dbad88b4d0a5b0c5a0f927ea727b5e105790b",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/core/sentinel.py",
+      "vendored_sha256": "8849e11da108401bd008efbd7d5dbad88b4d0a5b0c5a0f927ea727b5e105790b"
+    },
+    {
+      "source_path": "core/sentinel_runner.py",
+      "source_sha256": "c081cea5df9b25517ab4310ea27212b25cc4f49870eabdd6ac7511f513d3459c",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/core/sentinel_runner.py",
+      "vendored_sha256": "c081cea5df9b25517ab4310ea27212b25cc4f49870eabdd6ac7511f513d3459c"
+    },
+    {
+      "source_path": "core/session.py",
+      "source_sha256": "34bf257b8ef936ed9d939bea824808afd569feb30f0dec860d24fd4f2da83342",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/core/session.py",
+      "vendored_sha256": "34bf257b8ef936ed9d939bea824808afd569feb30f0dec860d24fd4f2da83342"
+    },
+    {
+      "source_path": "sentinel/sdk.js",
+      "source_sha256": "de9ae60f5bcd3b8f57f5f86628630e28022f72b47056a87f37d4d8a0b5b88537",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/sentinel/sdk.js",
+      "vendored_sha256": "de9ae60f5bcd3b8f57f5f86628630e28022f72b47056a87f37d4d8a0b5b88537"
+    },
+    {
+      "source_path": "sentinel/sentinel-runner.js",
+      "source_sha256": "b388b2e2cca9511bfa0cf06689407142cd790136c44020d1c4fc321c0ea9eece",
+      "status": "verbatim",
+      "vendored_path": "aether_worker/upstream/sentinel/sentinel-runner.js",
+      "vendored_sha256": "b388b2e2cca9511bfa0cf06689407142cd790136c44020d1c4fc321c0ea9eece"
+    }
+  ],
+  "source_commit": "e04d1c67b069e14683500209679ffbd085e2512c"
+}
