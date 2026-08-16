@@ -213,8 +213,11 @@ def generate_sentinel_token(
             "--cookie", runner_cookie,
         ]
 
-        logger.info(f"[SentinelRunner] 调用 Node 生成 token, flow={flow}")
-        logger.debug(f"[SentinelRunner] 命令: {' '.join(cmd)}")
+        logger.info(
+            "[SentinelRunner] 调用 Node 生成 token, flow=%s executable=%s",
+            flow,
+            Path(cmd[0]).name,
+        )
 
         # 关键：禁用 sentinel.config.json 自动发现（避免外部配置干扰）
         env = os.environ.copy()

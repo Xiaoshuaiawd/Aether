@@ -101,9 +101,9 @@
     {
       "source_path": "core/sentinel_runner.py",
       "source_sha256": "c081cea5df9b25517ab4310ea27212b25cc4f49870eabdd6ac7511f513d3459c",
-      "status": "verbatim",
+      "status": "patched",
       "vendored_path": "aether_worker/upstream/core/sentinel_runner.py",
-      "vendored_sha256": "c081cea5df9b25517ab4310ea27212b25cc4f49870eabdd6ac7511f513d3459c"
+      "vendored_sha256": "e020e8375f3b3b5e5664744f01f79a74e0e9da1d36aa8c261c1f6715c0b5e7be"
     },
     {
       "source_path": "core/session.py",
@@ -122,9 +122,9 @@
     {
       "source_path": "sentinel/sentinel-runner.js",
       "source_sha256": "b388b2e2cca9511bfa0cf06689407142cd790136c44020d1c4fc321c0ea9eece",
-      "status": "verbatim",
+      "status": "patched",
       "vendored_path": "aether_worker/upstream/sentinel/sentinel-runner.js",
-      "vendored_sha256": "b388b2e2cca9511bfa0cf06689407142cd790136c44020d1c4fc321c0ea9eece"
+      "vendored_sha256": "0a5a4c26a206d4e230ad1d03beb101349a8ebfa6e3d4a3f1ecc8f18afdfcf141"
     }
   ],
   "source_commit": "e04d1c67b069e14683500209679ffbd085e2512c"

@@ -1,0 +1,15 @@
+{
+  "token": "fixture-challenge-token-turnstile-so",
+  "proofofwork": {
+    "required": false
+  },
+  "turnstile": {
+    "required": true,
+    "dx": "fixture-turnstile-dx"
+  },
+  "so": {
+    "required": true,
+    "snapshot_dx": "fixture-so-snapshot",
+    "collector_dx": "fixture-so-collector"
+  }
+}

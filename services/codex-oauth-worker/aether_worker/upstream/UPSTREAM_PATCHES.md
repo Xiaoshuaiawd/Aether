@@ -24,6 +24,12 @@ Adds a `close()` ownership boundary that delegates to the source object's underl
 curl Session. It does not alter Session construction, identity, cookies, headers,
 fingerprinting, proxy behavior, or circuit breaking.
 
+### `core/sentinel_runner.py`
+
+Removes the debug log containing the full Node command because its arguments include
+the Cookie and fingerprint context. The subprocess arguments, SDK path, VM execution,
+timeout, result validation, and temporary-file cleanup remain unchanged.
+
 ### `core/codex_oauth.py`
 
 The source local/protocol path accepts two optional Aether callbacks. The preflight hook
@@ -32,6 +38,13 @@ failed retry creates a new Session with the exact same proxy policy and repeats 
 The stage hook reports only stable stage names. Explicit direct mode uses `proxy=""` so
 the source proxy pool can never be selected accidentally. No source protocol step is
 removed by these hooks.
+
+### `sentinel/sentinel-runner.js`
+
+When the source challenge requires session observation, invoke the real SDK's
+`sessionObserverToken()` after `token()` and attach its returned `so` value to the same
+SDK-produced token JSON. This keeps Turnstile/SO handling inside the vendored SDK/VM
+rather than rejecting the challenge or synthesizing a value in Python.
 
 ## Aether compatibility files
 

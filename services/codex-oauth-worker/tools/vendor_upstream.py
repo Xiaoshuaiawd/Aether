@@ -179,6 +179,24 @@ def _vendored_bytes(relative: str, source_data: bytes) -> tuple[bytes, str]:
             relative,
         )
         return text.encode("utf-8"), "patched"
+    if relative == "core/sentinel_runner.py":
+        text = source_data.decode("utf-8")
+        text = _replace_once(
+            text,
+            "        logger.info(f\"[SentinelRunner] 调用 Node 生成 token, flow={flow}\")\n        logger.debug(f\"[SentinelRunner] 命令: {' '.join(cmd)}\")\n",
+            "        logger.info(\n            \"[SentinelRunner] 调用 Node 生成 token, flow=%s executable=%s\",\n            flow,\n            Path(cmd[0]).name,\n        )\n",
+            relative,
+        )
+        return text.encode("utf-8"), "patched"
+    if relative == "sentinel/sentinel-runner.js":
+        text = source_data.decode("utf-8")
+        text = _replace_once(
+            text,
+            "  const tokenText = await context.SentinelSDK.token(flow);\n",
+            "  let tokenText = await context.SentinelSDK.token(flow);\n  if (cachedChallenge?.so?.required && context.SentinelSDK.sessionObserverToken) {\n    const tokenPayload = JSON.parse(tokenText);\n    const soText = await context.SentinelSDK.sessionObserverToken(flow);\n    const soPayload = typeof soText === \"string\" && soText.startsWith(\"{\")\n      ? JSON.parse(soText)\n      : null;\n    tokenPayload.so = soPayload?.so ?? soText ?? null;\n    tokenText = JSON.stringify(tokenPayload);\n  }\n",
+            relative,
+        )
+        return text.encode("utf-8"), "patched"
     return source_data, "verbatim"
 
 

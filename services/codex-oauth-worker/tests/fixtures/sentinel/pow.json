@@ -1,0 +1,14 @@
+{
+  "token": "fixture-challenge-token-pow",
+  "proofofwork": {
+    "required": true,
+    "seed": "fixture-pow-seed",
+    "difficulty": "0fffffff"
+  },
+  "turnstile": {
+    "required": false
+  },
+  "so": {
+    "required": false
+  }
+}

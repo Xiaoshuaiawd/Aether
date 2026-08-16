@@ -1417,7 +1417,16 @@ async function main(argv = process.argv.slice(2), writeOutput = true) {
     throw new Error("SDK 加载后没有暴露 SentinelSDK.token");
   }
 
-  const tokenText = await context.SentinelSDK.token(flow);
+  let tokenText = await context.SentinelSDK.token(flow);
+  if (cachedChallenge?.so?.required && context.SentinelSDK.sessionObserverToken) {
+    const tokenPayload = JSON.parse(tokenText);
+    const soText = await context.SentinelSDK.sessionObserverToken(flow);
+    const soPayload = typeof soText === "string" && soText.startsWith("{")
+      ? JSON.parse(soText)
+      : null;
+    tokenPayload.so = soPayload?.so ?? soText ?? null;
+    tokenText = JSON.stringify(tokenPayload);
+  }
   clearTimers();
   if (!writeOutput) return tokenText;
   if (args.pretty || process.env.SENTINEL_PRETTY === "1") {
