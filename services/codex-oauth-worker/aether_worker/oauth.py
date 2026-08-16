@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from typing import Any
 
-from .models import OAuthCredentials, RecoveryRequest, RecoveryStage, WorkerFailure
-from .preflight import run_preflight
+from .models import OAuthCredentials, RecoveryRequest
 
 
 ACCOUNT_ERROR_CODES = {
@@ -49,27 +47,7 @@ def classify_openai_failure(stage: str, status: int, payload: Any) -> str:
 def recover_codex(
     request: RecoveryRequest,
     report_stage: Callable[[str, str | None], None],
-    *,
-    preflight_runner=run_preflight,
-    protocol_runner=None,
 ) -> OAuthCredentials:
-    report_stage(RecoveryStage.NETWORK_PREFLIGHT, "正在检查 ChatGPT、Auth 和 Sentinel")
-    preflight = preflight_runner(request.proxy)
-    try:
-        if protocol_runner is None:
-            from .protocol.authorize import run_protocol_oauth
+    from .upstream_adapter import run_recovery
 
-            protocol_runner = run_protocol_oauth
-        credentials = protocol_runner(request, preflight.session, report_stage)
-        if isinstance(credentials, OAuthCredentials):
-            return credentials
-        if isinstance(credentials, dict):
-            return OAuthCredentials(
-                access_token=str(credentials.get("access_token") or ""),
-                refresh_token=str(credentials.get("refresh_token") or ""),
-                id_token=str(credentials.get("id_token") or ""),
-                expires_in=credentials.get("expires_in"),
-            )
-        raise WorkerFailure("internal_error", "OAuth 返回格式无效", stage=RecoveryStage.FAILED)
-    finally:
-        preflight.session.close()
+    return run_recovery(request, report_stage)

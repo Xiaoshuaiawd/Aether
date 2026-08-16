@@ -95,6 +95,8 @@ def _codex_result(
     callback_url: str | None = None,
     message: str = "",
     credentials: dict | None = None,
+    error_code: str | None = None,
+    error_stage: str | None = None,
 ) -> dict:
     """构造与 flow_trigger._flow_result 同形态的结构化结果。"""
     return {
@@ -106,6 +108,8 @@ def _codex_result(
         "callback_url": callback_url,
         "message": message,
         "credentials": credentials,
+        "error_code": error_code,
+        "error_stage": error_stage,
     }
 
 
@@ -823,7 +827,7 @@ def _bootstrap_authorize(
     auth_url = _ensure_oai_context_url(auth_url, session)
     headers = session.get_auth_navigate_headers(referer="https://chatgpt.com/")
     logger.info("[Codex] 跟随 Codex authorize URL 建立会话...")
-    logger.info(f"[Codex] 完整授权地址: {auth_url}")
+    logger.info("[Codex] 授权地址已生成")
     resp = _with_net_retry(
         "bootstrap authorize",
         lambda: session.get(auth_url, headers=headers, allow_redirects=True),
@@ -868,9 +872,8 @@ def _bootstrap_session_with_retry(
         _close_browser_session(session)
         session = BrowserSession(proxy=proxy if proxy is not None else "")
         logger.info(
-            "[Codex] 授权会话创建完成：proxy=%s device_id=%s（网络预检第 %s/%s 次）",
-            session.proxy or "配置随机/直连",
-            session.device_id,
+            "[Codex] 授权会话创建完成：proxy_configured=%s（网络预检第 %s/%s 次）",
+            bool(session.proxy),
             attempt,
             _BOOTSTRAP_SESSION_MAX_ATTEMPTS,
         )
@@ -888,7 +891,7 @@ def _bootstrap_session_with_retry(
                 "[Codex] 授权页网络预检失败（%s/%s），废弃当前会话后重试：%s",
                 attempt,
                 _BOOTSTRAP_SESSION_MAX_ATTEMPTS,
-                str(exc)[:200],
+                type(exc).__name__,
             )
             time.sleep(_BOOTSTRAP_SESSION_RETRY_DELAY)
     raise RuntimeError(f"[Codex] 授权页网络预检多次失败：{last_exc}")
@@ -1317,16 +1320,11 @@ def exchange_codex_token(session: BrowserSession, code: str, code_verifier: str)
     resp = session.post(_cfg.CODEX_TOKEN_URL, headers=headers, data=urlencode(data))
     http_status = resp.status_code
     if http_status != 200:
-        raise RuntimeError(
-            f"[Codex] 换 token 失败 status={http_status}: {(resp.text or '')[:300]}"
-        )
+        raise RuntimeError(f"[Codex] 换 token 失败 status={http_status}")
     token_resp = resp.json()
     if not token_resp.get("access_token"):
-        raise RuntimeError(f"[Codex] token 响应缺少 access_token: {token_resp}")
-    logger.info(
-        f"[Codex] 换 token 成功，expires_in={token_resp.get('expires_in')}, "
-        f"access_token={token_resp['access_token'][:16]}..."
-    )
+        raise RuntimeError("[Codex] token 响应缺少 access_token")
+    logger.info("[Codex] 换 token 成功，expires_in=%s", token_resp.get("expires_in"))
     return token_resp
 
 
@@ -1778,7 +1776,7 @@ def run_codex_oauth(
                 otp_after_ts = time.time()
                 _submit_email(session, email)
                 human_delay("api")
-        logger.info(f"[Codex] 邮箱 OTP 收到：{email_otp}")
+        logger.info("[Codex] 邮箱 OTP 已收到")
         human_delay("otp_input")
 
         # 5. 纯协议邮箱 OTP 验证成功后直接跟随响应返回的授权链接，不申请手机号。
@@ -1792,7 +1790,7 @@ def run_codex_oauth(
         callback_url = _resolve_authorization_callback(session, authorization_link, state)
         authorization_callback_pending = False
         code = _extract_code(callback_url, state)
-        logger.info(f"[Codex] 已拿到 authorization code：{code[:24]}...")
+        logger.info("[Codex] 已拿到 authorization code")
 
         # 7A. CPA 模式：把 callback URL 交给 CPA，由 CPA 持有 verifier 并完成换 token / 写 auth。
         #     本地不再用 code 换 token；仅保存 CPA 返回的授权文件或回调回执。
@@ -1856,6 +1854,7 @@ def run_codex_oauth(
         # 7B. local 模式：保留旧实现，用本地 verifier 换 token 并保存 CPA 兼容授权文件。
         if not code_verifier:
             raise RuntimeError("[Codex] local 模式缺少 code_verifier")
+        _report_aether_stage(aether_stage_callback, "exchanging_token")
         token_resp = exchange_codex_token(session, code, code_verifier)
 
         # 8. 解析 id_token + 落盘
@@ -1883,7 +1882,9 @@ def run_codex_oauth(
         return _codex_result(
             status="deactivated",
             email=email,
-            message=f"账号已废（{exc.error_code}）",
+            message="OpenAI 账号不可用",
+            error_code=exc.error_code or "account_deactivated",
+            error_stage="validating_otp",
         )
     except Exception as exc:
         if deactivate_on_post_otp_403 and authorization_callback_pending and "403" in str(exc):
@@ -1919,10 +1920,29 @@ def run_codex_oauth(
                 auth_source_override=auth_source_override,
                 otp_fetch_delay_seconds=otp_fetch_delay_seconds,
             )
-        logger.warning(f"[Codex] 失败：{email}，{type(exc).__name__}: {str(exc)[:200]}")
+        error_code = str(getattr(exc, "code", "") or "").strip()
+        error_stage = str(getattr(exc, "stage", "") or "").strip()
+        http_status = getattr(exc, "http_status", None)
+        if not error_code:
+            text = str(exc).lower()
+            if "state" in text and ("不匹配" in text or "missing" in text or "缺少" in text):
+                error_code = "oauth_state_invalid"
+            elif "未返回授权链接" in text or "手机号验证" in text:
+                error_code = "phone_verification_required"
+            elif "403" in text:
+                error_code = "risk_controlled"
+                http_status = 403
+            elif "token" in text or error_stage == "exchanging_token":
+                error_code = "token_exchange_failed"
+            else:
+                error_code = "internal_error"
+        logger.warning("[Codex] 失败：%s，%s code=%s", email, type(exc).__name__, error_code)
         logger.debug("[Codex] 失败详情:", exc_info=True)
         return _codex_result(
             status="failed",
+            http_status=http_status if isinstance(http_status, int) else None,
             email=email,
-            message=f"{type(exc).__name__}: {str(exc)[:200]}",
+            message="Codex OAuth 执行失败",
+            error_code=error_code,
+            error_stage=error_stage or None,
         )

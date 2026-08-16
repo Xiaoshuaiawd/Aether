@@ -68,7 +68,7 @@
       "source_sha256": "89c7f6299bab23132cec52405fca001a16bde86a7924fc3c5c751fd7c554a297",
       "status": "patched",
       "vendored_path": "aether_worker/upstream/core/codex_oauth.py",
-      "vendored_sha256": "587af663fee503d41c98b27e2d8defcfcdd7af133835927228109ae07a06b5ce"
+      "vendored_sha256": "5bce152912edc9b56ac3a7c055fe049b06a8c307aa92bc840e09f3079af8f75b"
     },
     {
       "source_path": "core/humanize.py",

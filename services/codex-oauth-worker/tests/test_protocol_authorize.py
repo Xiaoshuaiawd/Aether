@@ -1,110 +1,69 @@
 import sys
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from aether_worker.models import RecoveryRequest, WorkerFailure
-from aether_worker.protocol.authorize import run_protocol_oauth
+from aether_worker.models import WorkerFailure
+from aether_worker.upstream_loader import load_upstream
 
 
-class Response:
-    def __init__(self, status=200, payload=None, *, url="", headers=None):
-        self.status_code = status
-        self._payload = payload or {}
-        self.text = ""
-        self.url = url
-        self.headers = headers or {}
-
-    def json(self):
-        return self._payload
-
-
-class Session:
-    def __init__(self):
-        self.cookies = {}
-        self.posts = []
-
-    def get(self, url, **kwargs):
-        if "oauth/authorize" in url:
-            return Response(url="https://auth.openai.com/log-in")
-        if "callback-step" in url:
-            return Response(302, headers={"location": "http://localhost:1455/auth/callback?code=auth-code&state=test-state"})
-        raise AssertionError(url)
-
-    def post(self, url, **kwargs):
-        self.posts.append(url)
-        if url.endswith("/authorize/continue"):
-            return Response(200)
-        if url.endswith("/passwordless/send-otp"):
-            return Response(200)
-        if url.endswith("/email-otp/validate"):
-            return Response(200, {"continue_url": "https://auth.openai.com/callback-step"})
-        if url.endswith("/oauth/token"):
-            return Response(200, {"access_token": "access", "refresh_token": "refresh", "id_token": "id", "expires_in": 3600})
-        raise AssertionError(url)
-
-
-def test_protocol_flow_sends_otp_after_bootstrap_and_returns_complete_tokens(monkeypatch):
-    request = RecoveryRequest("mail@example.com", "pw", "client", "outlook-refresh")
-    session = Session()
-    stages = []
-    monkeypatch.setattr("aether_worker.protocol.authorize.generate_state", lambda: "test-state")
-    monkeypatch.setattr("aether_worker.protocol.authorize.build_sentinel_headers", lambda *_: {})
-    monkeypatch.setattr("aether_worker.protocol.authorize.fetch_otp", lambda *_args, **_kwargs: "123456")
-
-    result = run_protocol_oauth(request, session, lambda stage, _message=None: stages.append(str(stage)))
-
-    assert result.access_token == "access"
-    assert result.refresh_token == "refresh"
-    assert result.id_token == "id"
-    assert session.posts.index("https://auth.openai.com/api/accounts/authorize/continue") < session.posts.index("https://auth.openai.com/api/accounts/passwordless/send-otp")
-    assert "waiting_mail" in stages
-
-
-def test_protocol_flow_records_mail_cutoff_before_sending_otp(monkeypatch):
-    request = RecoveryRequest("mail@example.com", "pw", "client", "outlook-refresh")
-    session = Session()
-    events = []
-    original_post = session.post
-
-    def timed_post(url, **kwargs):
-        if url.endswith("/passwordless/send-otp"):
-            events.append("send_otp")
-        return original_post(url, **kwargs)
-
-    session.post = timed_post
-    monkeypatch.setattr("aether_worker.protocol.authorize.generate_state", lambda: "test-state")
-    monkeypatch.setattr("aether_worker.protocol.authorize.build_sentinel_headers", lambda *_: {})
-    monkeypatch.setattr("aether_worker.protocol.authorize.time.time", lambda: events.append("mail_cutoff") or 123.0)
+def _run_with_bootstrap_error(monkeypatch, error):
+    oauth = load_upstream().codex_oauth
+    monkeypatch.setattr(oauth, "human_delay", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
-        "aether_worker.protocol.authorize.fetch_otp",
-        lambda *_args, **_kwargs: events.append("fetch_otp") or "123456",
+        oauth,
+        "_bootstrap_session_with_retry",
+        lambda **_kwargs: (_ for _ in ()).throw(error),
+    )
+    return oauth.run_codex_oauth(
+        "mail@example.com",
+        otp_provider=lambda *_args, **_kwargs: "123456",
+        proxy="http://proxy:8080",
+        force=True,
+        persist_local=False,
+        driver_override="protocol",
+        auth_source_override="local",
     )
 
-    run_protocol_oauth(request, session, lambda *_: None)
 
-    assert events.index("mail_cutoff") < events.index("send_otp") < events.index("fetch_otp")
+def test_vendored_flow_preserves_worker_failure_identity(monkeypatch):
+    result = _run_with_bootstrap_error(
+        monkeypatch,
+        WorkerFailure(
+            "mail_auth_401",
+            "Outlook 授权失败（HTTP 401）",
+            stage="waiting_mail",
+            http_status=401,
+        ),
+    )
+
+    assert result["status"] == "failed"
+    assert result["error_code"] == "mail_auth_401"
+    assert result["http_status"] == 401
 
 
-def test_protocol_flow_rejects_callback_without_state(monkeypatch):
-    request = RecoveryRequest("mail@example.com", "pw", "client", "outlook-refresh")
-    session = Session()
-    original_get = session.get
+def test_vendored_flow_preserves_account_ban_code(monkeypatch):
+    oauth = load_upstream().codex_oauth
+    result = _run_with_bootstrap_error(
+        monkeypatch,
+        oauth.AccountUnusableError("account banned", "account_banned"),
+    )
 
-    def get_without_state(url, **kwargs):
-        if "callback-step" in url:
-            return Response(302, headers={"location": "http://localhost:1455/auth/callback?code=auth-code"})
-        return original_get(url, **kwargs)
+    assert result["status"] == "deactivated"
+    assert result["error_code"] == "account_banned"
 
-    session.get = get_without_state
-    monkeypatch.setattr("aether_worker.protocol.authorize.generate_state", lambda: "test-state")
-    monkeypatch.setattr("aether_worker.protocol.authorize.build_sentinel_headers", lambda *_: {})
-    monkeypatch.setattr("aether_worker.protocol.authorize.fetch_otp", lambda *_args, **_kwargs: "123456")
 
-    with pytest.raises(WorkerFailure) as error:
-        run_protocol_oauth(request, session, lambda *_: None)
+def test_compressed_protocol_modules_are_not_present():
+    assert not (ROOT / "aether_worker/protocol/authorize.py").exists()
+    assert not (ROOT / "aether_worker/protocol/sentinel.py").exists()
 
-    assert error.value.code == "oauth_state_invalid"
+
+def test_production_sources_do_not_import_compressed_protocol():
+    source = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (ROOT / "aether_worker").glob("*.py")
+    )
+    assert "protocol.authorize" not in source
+    assert "protocol.sentinel" not in source

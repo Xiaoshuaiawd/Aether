@@ -37,7 +37,10 @@ runs after each complete `BrowserSession` is created and before authorize bootst
 failed retry creates a new Session with the exact same proxy policy and repeats both.
 The stage hook reports only stable stage names. Explicit direct mode uses `proxy=""` so
 the source proxy pool can never be selected accidentally. No source protocol step is
-removed by these hooks.
+removed by these hooks. The Aether boundary also adds structured `error_code`,
+`error_stage`, and `http_status` propagation and removes authorization URLs, proxy
+credentials, device IDs, OTPs, authorization-code prefixes, token prefixes, token
+payloads, and upstream response bodies from logs.
 
 ### `sentinel/sentinel-runner.js`
 
