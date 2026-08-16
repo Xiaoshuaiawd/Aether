@@ -20,9 +20,11 @@
         :batch-actions-disabled="selectedKeyCount === 0 || poolKeySelectionBusy"
         :refresh-loading="refreshCurrentPageLoading"
         :refresh-title="refreshButtonTitle"
+        :show-codex-mailbox-import="selectedProviderType === 'codex'"
         @view-provider="openProviderDrawer"
         @prefetch-provider="prefetchProviderDetailDrawer"
         @import="showImportDialog = true"
+        @import-codex-mailboxes="showCodexMailboxImportDialog = true"
         @scheduling="openSchedulingDialog"
         @demand-metrics="showDemandMetricsDialog = true"
         @advanced="openAdvancedDialog"
@@ -302,6 +304,26 @@
                             {{ keyUiStateMap[key.key_id]?.visibleOAuthState?.text }}
                           </span>
                         </template>
+                        <Button
+                          v-if="selectedProviderType === 'codex' && keyUiStateMap[key.key_id]?.visibleOAuthState?.isInvalid"
+                          variant="outline"
+                          size="sm"
+                          class="h-6 px-2 text-[10px]"
+                          :disabled="autoRecoveringKeyId === key.key_id || !codexMailboxMatchedKeyIds.has(key.key_id)"
+                          :title="!codexMailboxMatchedKeyIds.has(key.key_id) ? '请先导入该邮箱的恢复凭据' : '使用协议 Worker 自动恢复此账号'"
+                          data-testid="codex-auto-recover"
+                          @click.stop="handleAutoRecoverOAuth(key)"
+                        >
+                          {{ autoRecoveringKeyId === key.key_id ? '恢复中...' : '自动恢复' }}
+                        </Button>
+                        <span
+                          v-if="autoRecoveringKeyId === key.key_id && autoRecoveryStage"
+                          class="text-[10px] text-muted-foreground"
+                          aria-live="polite"
+                          data-testid="codex-auto-recovery-stage"
+                        >
+                          {{ codexRecoveryStageLabel }}
+                        </span>
                         <Badge
                           v-if="keyUiStateMap[key.key_id]?.planLabel"
                           variant="outline"
@@ -715,6 +737,25 @@
               />
 
               <div class="flex items-center gap-0.5">
+                <Button
+                  v-if="selectedProviderType === 'codex' && keyUiStateMap[key.key_id]?.visibleOAuthState?.isInvalid"
+                  variant="outline"
+                  size="sm"
+                  class="h-7 min-w-20 px-2 text-[10px]"
+                  :disabled="autoRecoveringKeyId === key.key_id || !codexMailboxMatchedKeyIds.has(key.key_id)"
+                  data-testid="codex-auto-recover-mobile"
+                  @click.stop="handleAutoRecoverOAuth(key)"
+                >
+                  {{ autoRecoveringKeyId === key.key_id ? '恢复中...' : '自动恢复' }}
+                </Button>
+                <span
+                  v-if="autoRecoveringKeyId === key.key_id && autoRecoveryStage"
+                  class="text-[10px] text-muted-foreground"
+                  aria-live="polite"
+                  data-testid="codex-auto-recovery-stage-mobile"
+                >
+                  {{ codexRecoveryStageLabel }}
+                </span>
                 <div
                   v-for="actionId in keyUiStateMap[key.key_id]?.mobileActionIds || []"
                   :key="`${key.key_id}-${actionId}`"
@@ -931,6 +972,11 @@
       @close="handleAccountDialogClosed"
       @saved="handleAccountDialogSaved"
     />
+    <CodexMailboxImportDialog
+      v-if="showCodexMailboxImportDialog"
+      v-model:open="showCodexMailboxImportDialog"
+      @imported="loadCodexMailboxAssociations"
+    />
     <PoolSchedulingDialog
       v-if="selectedProviderId"
       v-model="showSchedulingDialog"
@@ -1080,6 +1126,11 @@ import {
   resetProviderKeyCycleStats,
 } from '@/api/endpoints/keys'
 import { refreshProviderOAuth } from '@/api/endpoints/provider_oauth'
+import {
+  getCodexOAuthRecoveryTask,
+  listCodexMailboxCredentials,
+  startCodexOAuthRecovery,
+} from '@/api/endpoints/codex_oauth_recovery'
 import type {
   PoolOverviewItem,
   PoolKeyDetail,
@@ -1104,6 +1155,7 @@ import PoolKeyBatchEditDialog from '@/features/pool/components/PoolKeyBatchEditD
 import PoolManagementHeader from '@/features/pool/components/PoolManagementHeader.vue'
 import PoolKeyQuotaPanel from '@/features/pool/components/PoolKeyQuotaPanel.vue'
 import PoolKeyStatsPanel from '@/features/pool/components/PoolKeyStatsPanel.vue'
+import CodexMailboxImportDialog from '@/features/pool/components/CodexMailboxImportDialog.vue'
 import KeyAllowedModelsEditDialog from '@/features/providers/components/KeyAllowedModelsEditDialog.vue'
 import KeyFormDialog from '@/features/providers/components/KeyFormDialog.vue'
 import OAuthKeyEditDialog from '@/features/providers/components/OAuthKeyEditDialog.vue'
@@ -1656,6 +1708,10 @@ watch(showDemandMetricsDialog, (open) => {
 
 watch(selectedProviderId, () => {
   providerDemandMetricSamples.value = []
+  codexMailboxMatchedKeyIds.value = new Set()
+  if (selectedProviderType.value === 'codex') {
+    void loadCodexMailboxAssociations()
+  }
   if (showDemandMetricsDialog.value) {
     appendDemandMetricSample(selectedProviderOverview.value)
   }
@@ -1859,6 +1915,10 @@ const hasPoolKeyFilters = computed(() => searchQuery.value.trim().length > 0 || 
 const MANUAL_QUOTA_REFRESH_COOLDOWN_SECONDS = 5 * 60
 const refreshingOAuthKeyId = ref<string | null>(null)
 const reauthorizingOAuthKeyId = ref<string | null>(null)
+const autoRecoveringKeyId = ref<string | null>(null)
+const autoRecoveryStage = ref<string | null>(null)
+const showCodexMailboxImportDialog = ref(false)
+const codexMailboxMatchedKeyIds = ref<Set<string>>(new Set())
 const resettingCycleKeyId = ref<string | null>(null)
 const savingProxyKeyId = ref<string | null>(null)
 const proxyDesktopPopoverOpenKeyId = ref<string | null>(null)
@@ -2803,6 +2863,88 @@ async function handleRefreshOAuth(key: PoolKeyDetail) {
     await Promise.all([loadKeys({ silent: true }), loadOverview({ silent: true })])
   } finally {
     refreshingOAuthKeyId.value = null
+  }
+}
+
+const CODEX_RECOVERY_ERROR_MESSAGES: Record<string, string> = {
+  account_banned: 'OpenAI 账号已封禁，请人工处理',
+  account_deactivated: 'OpenAI 账号已停用，请人工处理',
+  account_deleted: 'OpenAI 账号已删除，无法自动恢复',
+  mail_auth_401: '邮箱授权失效（Graph 401），请重新导入 Outlook refresh token',
+  mail_forbidden_403: '邮箱访问被拒绝（Graph 403），请检查 Mail.Read 权限',
+  network_proxy_unreachable: 'Worker 代理不可达，未回退直连',
+  network_chatgpt_403: 'ChatGPT 出口 403，预检已停止且未发送 OTP',
+  network_auth_403: 'Auth 出口 403，预检已停止且未发送 OTP',
+  network_sentinel_403: 'Sentinel 出口 403，预检已停止且未发送 OTP',
+  phone_verification_required: '账号需要手机验证，请使用手动 OAuth',
+  risk_controlled: 'OpenAI 风控拦截，请更换出口或使用手动 OAuth',
+  otp_timeout: '等待邮箱验证码超时，请重试',
+  otp_send_failed: '邮箱验证码发送失败，请稍后重试',
+  otp_invalid: '邮箱验证码无效，请重试',
+  oauth_state_invalid: 'OAuth state 无效，请重试',
+  callback_failed: 'OAuth 回调失败，请使用手动 OAuth',
+  token_exchange_failed: 'OAuth token 交换失败，请重试',
+  key_conflict: '恢复期间账号凭据已被更新，本次结果未覆盖新凭据',
+  worker_unavailable: '自动恢复 Worker 不可用',
+  internal_error: '自动恢复发生内部错误',
+}
+
+const CODEX_RECOVERY_STAGE_MESSAGES: Record<string, string> = {
+  queued: '等待执行',
+  network_preflight: '正在进行网络预检',
+  sending_otp: '正在发送邮箱验证码',
+  waiting_mail: '等待邮箱验证码',
+  validating_otp: '正在验证邮箱验证码',
+  exchanging_token: '正在交换 OAuth token',
+  updating_key: '正在更新原账号',
+}
+const codexRecoveryStageLabel = computed(() => CODEX_RECOVERY_STAGE_MESSAGES[autoRecoveryStage.value || ''] || '正在恢复')
+
+async function loadCodexMailboxAssociations() {
+  if (selectedProviderType.value !== 'codex') {
+    codexMailboxMatchedKeyIds.value = new Set()
+    return
+  }
+  try {
+    const credentials = await listCodexMailboxCredentials()
+    codexMailboxMatchedKeyIds.value = new Set(credentials.flatMap(item => item.matched_key_ids || []))
+  } catch {
+    codexMailboxMatchedKeyIds.value = new Set()
+  }
+}
+
+async function handleAutoRecoverOAuth(key: PoolKeyDetail) {
+  if (autoRecoveringKeyId.value) return
+  autoRecoveringKeyId.value = key.key_id
+  autoRecoveryStage.value = 'queued'
+  try {
+    const started = await startCodexOAuthRecovery(key.key_id)
+    const taskId = started.task_id
+    autoRecoveryStage.value = started.stage || 'queued'
+    if (!taskId) throw new Error('自动恢复任务未返回 task_id')
+    let terminal = started
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      await new Promise(resolve => window.setTimeout(resolve, 2000))
+      terminal = await getCodexOAuthRecoveryTask(taskId)
+      autoRecoveryStage.value = terminal.stage || terminal.status
+      if (['succeeded', 'failed', 'manual_required'].includes(terminal.status)) break
+    }
+    if (terminal.status === 'succeeded') {
+      success('Codex OAuth 自动恢复成功')
+      await Promise.all([loadKeys({ silent: true }), loadOverview({ silent: true })])
+      return
+    }
+    const message = CODEX_RECOVERY_ERROR_MESSAGES[terminal.error_code || ''] || terminal.message || '自动恢复失败'
+    if (terminal.status === 'manual_required') {
+      showWarning(`${message}；手动 OAuth 入口仍可使用`)
+    } else {
+      showError(message)
+    }
+  } catch (error) {
+    showError(parseApiError(error, 'Codex OAuth 自动恢复失败'))
+  } finally {
+    autoRecoveringKeyId.value = null
+    autoRecoveryStage.value = null
   }
 }
 

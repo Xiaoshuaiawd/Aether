@@ -358,6 +358,7 @@ import {
 
 type HeaderActionEvent =
   | 'import'
+  | 'importCodexMailboxes'
   | 'scheduling'
   | 'viewProvider'
   | 'demandMetrics'
@@ -365,6 +366,7 @@ type HeaderActionEvent =
 
 type HeaderActionKey =
   | 'import'
+  | 'importCodexMailboxes'
   | 'scheduling'
   | 'viewProvider'
   | 'demandMetrics'
@@ -393,9 +395,11 @@ const props = withDefaults(defineProps<{
   batchActionsDisabled: boolean
   refreshLoading: boolean
   refreshTitle: string
+  showCodexMailboxImport?: boolean
 }>(), {
   metaText: '',
   selectedCount: 0,
+  showCodexMailboxImport: false,
 })
 
 const emit = defineEmits<{
@@ -403,6 +407,7 @@ const emit = defineEmits<{
   'update:status': [value: string]
   'update:search': [value: string]
   import: []
+  importCodexMailboxes: []
   prefetchProvider: []
   scheduling: []
   viewProvider: []
@@ -440,6 +445,9 @@ const mobileActions = computed<HeaderAction[]>(() => {
     { key: 'import', title: legacyT('导入账号'), event: 'import', icon: Upload },
     { key: 'scheduling', title: legacyT('号池调度'), event: 'scheduling', icon: SlidersHorizontal },
   ]
+  if (props.showCodexMailboxImport) {
+    actions.splice(2, 0, { key: 'importCodexMailboxes', title: legacyT('导入邮箱恢复凭据'), event: 'importCodexMailboxes', icon: Upload })
+  }
   if (props.showAdaptiveHotPoolMetricsButton) {
     actions.push({ key: 'demandMetrics', title: legacyT('查看自适应热池指标'), event: 'demandMetrics', icon: Activity })
   }
@@ -454,6 +462,9 @@ const desktopActions = computed<HeaderAction[]>(() => {
     { key: 'viewProvider', title: legacyT('查看详情'), event: 'viewProvider', icon: Eye },
     { key: 'import', title: legacyT('导入账号'), event: 'import', icon: Upload },
   ]
+  if (props.showCodexMailboxImport) {
+    actions.push({ key: 'importCodexMailboxes', title: legacyT('导入邮箱恢复凭据'), event: 'importCodexMailboxes', icon: Upload })
+  }
   if (props.showAdaptiveHotPoolMetricsButton) {
     actions.push({ key: 'demandMetrics', title: legacyT('查看自适应热池指标'), event: 'demandMetrics', icon: Activity })
   }

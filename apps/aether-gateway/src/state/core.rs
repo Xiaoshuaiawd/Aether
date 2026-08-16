@@ -2073,6 +2073,10 @@ impl AppState {
             spawn_oauth_token_refresh_worker(background_state.clone()),
         );
         supervise_worker(
+            crate::task_runtime::TASK_KEY_CODEX_OAUTH_RECOVERY_WORKER,
+            crate::handlers::admin::spawn_background_recovery_worker(background_state.clone()),
+        );
+        supervise_worker(
             crate::task_runtime::TASK_KEY_REQUEST_CANDIDATE_CLEANUP,
             spawn_request_candidate_cleanup_worker(background_state.clone()),
         );

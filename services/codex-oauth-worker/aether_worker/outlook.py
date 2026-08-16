@@ -16,6 +16,7 @@ OTP_PATTERNS = (
     re.compile(r"(?:verification|security|验证码|驗證碼|code)[^0-9]{0,40}([0-9]{6})", re.I),
     re.compile(r"\b([0-9]{6})\b"),
 )
+DIRECT_PROXIES = {"all": ""}
 
 
 class GraphSession(Protocol):
@@ -26,8 +27,7 @@ class GraphSession(Protocol):
 
 
 def create_graph_session() -> Session:
-    session = Session()
-    session.proxies = {}
+    session = Session(proxies=DIRECT_PROXIES)
     session.timeout = 30
     return session
 
@@ -82,7 +82,7 @@ def fetch_otp(
 ) -> str:
     own_session = session is None
     graph = session or create_graph_session()
-    graph.proxies = {}
+    graph.proxies = DIRECT_PROXIES.copy()
     try:
         token_response = graph.post(
             "https://login.microsoftonline.com/common/oauth2/v2.0/token",
@@ -95,6 +95,7 @@ def fetch_otp(
                     "scope": "https://graph.microsoft.com/Mail.Read offline_access",
                 }
             ),
+            proxies=DIRECT_PROXIES,
             timeout=30,
         )
         token_status = int(token_response.status_code)
@@ -124,6 +125,7 @@ def fetch_otp(
                     "$orderby": "receivedDateTime desc",
                     "$select": "subject,from,receivedDateTime,bodyPreview,body",
                 },
+                proxies=DIRECT_PROXIES,
                 timeout=30,
             )
             status = int(response.status_code)
@@ -143,4 +145,3 @@ def fetch_otp(
     finally:
         if own_session:
             graph.close()
-

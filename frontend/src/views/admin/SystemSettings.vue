@@ -58,6 +58,8 @@
             @update:proxy-node-id="systemConfig.system_proxy_node_id = $event"
           />
 
+          <CodexOAuthWorkerSection id="section-codex-oauth-worker" />
+
           <!-- 基础配置 -->
           <BasicConfigSection
             id="section-basic"
@@ -268,6 +270,7 @@ import { useScheduledTasks } from './system-settings/composables/useScheduledTas
 import SiteInfoSection from './system-settings/SiteInfoSection.vue'
 import DataManagementSection from './system-settings/DataManagementSection.vue'
 import ProxyConfigSection from './system-settings/ProxyConfigSection.vue'
+import CodexOAuthWorkerSection from './system-settings/CodexOAuthWorkerSection.vue'
 import BasicConfigSection from './system-settings/BasicConfigSection.vue'
 import RequestLogSection from './system-settings/RequestLogSection.vue'
 import CleanupPolicySection from './system-settings/CleanupPolicySection.vue'
@@ -286,6 +289,7 @@ const tocItems = [
   { id: 'section-site-info', label: '站点信息' },
   { id: 'section-data-mgmt', label: '数据管理' },
   { id: 'section-proxy', label: '网络代理' },
+  { id: 'section-codex-oauth-worker', label: 'Codex OAuth' },
   { id: 'section-basic', label: '基础配置' },
   { id: 'section-request-log', label: '请求记录' },
   { id: 'section-cleanup', label: '记录清理策略' },

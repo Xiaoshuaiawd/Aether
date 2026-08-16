@@ -1,10 +1,12 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from aether_worker.models import RecoveryRequest
+from aether_worker.models import RecoveryRequest, WorkerFailure
 from aether_worker.protocol.authorize import run_protocol_oauth
 
 
@@ -61,3 +63,48 @@ def test_protocol_flow_sends_otp_after_bootstrap_and_returns_complete_tokens(mon
     assert session.posts.index("https://auth.openai.com/api/accounts/authorize/continue") < session.posts.index("https://auth.openai.com/api/accounts/passwordless/send-otp")
     assert "waiting_mail" in stages
 
+
+def test_protocol_flow_records_mail_cutoff_before_sending_otp(monkeypatch):
+    request = RecoveryRequest("mail@example.com", "pw", "client", "outlook-refresh")
+    session = Session()
+    events = []
+    original_post = session.post
+
+    def timed_post(url, **kwargs):
+        if url.endswith("/passwordless/send-otp"):
+            events.append("send_otp")
+        return original_post(url, **kwargs)
+
+    session.post = timed_post
+    monkeypatch.setattr("aether_worker.protocol.authorize.generate_state", lambda: "test-state")
+    monkeypatch.setattr("aether_worker.protocol.authorize.build_sentinel_headers", lambda *_: {})
+    monkeypatch.setattr("aether_worker.protocol.authorize.time.time", lambda: events.append("mail_cutoff") or 123.0)
+    monkeypatch.setattr(
+        "aether_worker.protocol.authorize.fetch_otp",
+        lambda *_args, **_kwargs: events.append("fetch_otp") or "123456",
+    )
+
+    run_protocol_oauth(request, session, lambda *_: None)
+
+    assert events.index("mail_cutoff") < events.index("send_otp") < events.index("fetch_otp")
+
+
+def test_protocol_flow_rejects_callback_without_state(monkeypatch):
+    request = RecoveryRequest("mail@example.com", "pw", "client", "outlook-refresh")
+    session = Session()
+    original_get = session.get
+
+    def get_without_state(url, **kwargs):
+        if "callback-step" in url:
+            return Response(302, headers={"location": "http://localhost:1455/auth/callback?code=auth-code"})
+        return original_get(url, **kwargs)
+
+    session.get = get_without_state
+    monkeypatch.setattr("aether_worker.protocol.authorize.generate_state", lambda: "test-state")
+    monkeypatch.setattr("aether_worker.protocol.authorize.build_sentinel_headers", lambda *_: {})
+    monkeypatch.setattr("aether_worker.protocol.authorize.fetch_otp", lambda *_args, **_kwargs: "123456")
+
+    with pytest.raises(WorkerFailure) as error:
+        run_protocol_oauth(request, session, lambda *_: None)
+
+    assert error.value.code == "oauth_state_invalid"

@@ -9,3 +9,8 @@ services:
       context: .
       dockerfile: Dockerfile.app.local
     image: ${LOCAL_APP_IMAGE:-aether-app:latest}
+
+  codex-oauth-worker:
+    build:
+      context: ./services/codex-oauth-worker
+      dockerfile: Dockerfile

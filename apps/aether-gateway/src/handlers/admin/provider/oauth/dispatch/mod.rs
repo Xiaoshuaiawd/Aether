@@ -34,6 +34,8 @@ mod start;
 mod tasks;
 mod token_import;
 
+pub(crate) use complete::persist_completed_key_oauth_with_cas;
+
 pub(crate) async fn maybe_build_local_admin_provider_oauth_response(
     state: &AdminAppState<'_>,
     request_context: &AdminRequestContext<'_>,
@@ -48,6 +50,15 @@ pub(crate) async fn maybe_build_local_admin_provider_oauth_response(
 
     let route_kind = decision.route_kind.as_deref();
     let method = &request_context.method();
+
+    if route_kind.is_some_and(|kind| kind.starts_with("codex_")) {
+        return super::codex_recovery::handle_codex_recovery_route(
+            state,
+            request_context,
+            request_body,
+        )
+        .await;
+    }
 
     if route_kind == Some("supported_types")
         && *method == http::Method::GET

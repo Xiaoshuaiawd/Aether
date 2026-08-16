@@ -178,3 +178,7 @@ Aether Tunnel 是配套的正向代理节点，部署在海外 VPS 上，为墙�
 ## Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=fawney19/Aether&type=date&legend=top-left)](https://www.star-history.com/?repos=fawney19%2FAether&type=date&legend=top-left)
+
+## Codex 自动 OAuth 恢复
+
+管理员可在号池管理的 Codex Provider 中导入 Outlook 四段式凭据，并对 OAuth 失效账号执行纯协议自动恢复。Worker 代理在“系统设置 → Codex OAuth”中独立配置；ChatGPT、Auth、Sentinel 共用该代理，Microsoft Graph 收信保持直连。部署前必须在 `.env` 设置 `AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET`。

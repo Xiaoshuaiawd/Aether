@@ -19,6 +19,9 @@ const endpointMocks = vi.hoisted(() => ({
   refreshProviderQuota: vi.fn(),
   resetProviderKeyCycleStats: vi.fn(),
   refreshProviderOAuth: vi.fn(),
+  listCodexMailboxCredentials: vi.fn(),
+  startCodexOAuthRecovery: vi.fn(),
+  getCodexOAuthRecoveryTask: vi.fn(),
 }))
 
 const routeMocks = vi.hoisted(() => ({
@@ -56,6 +59,12 @@ vi.mock('@/api/endpoints/keys', () => ({
 
 vi.mock('@/api/endpoints/provider_oauth', () => ({
   refreshProviderOAuth: endpointMocks.refreshProviderOAuth,
+}))
+
+vi.mock('@/api/endpoints/codex_oauth_recovery', () => ({
+  listCodexMailboxCredentials: endpointMocks.listCodexMailboxCredentials,
+  startCodexOAuthRecovery: endpointMocks.startCodexOAuthRecovery,
+  getCodexOAuthRecoveryTask: endpointMocks.getCodexOAuthRecoveryTask,
 }))
 
 vi.mock('@/api/endpoints', () => ({
@@ -614,11 +623,15 @@ beforeEach(() => {
   endpointMocks.refreshProviderQuota.mockReset()
   endpointMocks.resetProviderKeyCycleStats.mockReset()
   endpointMocks.refreshProviderOAuth.mockReset()
+  endpointMocks.listCodexMailboxCredentials.mockReset()
+  endpointMocks.startCodexOAuthRecovery.mockReset()
+  endpointMocks.getCodexOAuthRecoveryTask.mockReset()
 
   endpointMocks.getPoolSchedulingPresets.mockResolvedValue([])
   endpointMocks.clearPoolCooldown.mockResolvedValue({ message: 'ok' })
   endpointMocks.refreshProviderQuota.mockResolvedValue({ success: 0, failed: 0 })
   endpointMocks.resetProviderKeyCycleStats.mockResolvedValue({ message: '已重置周期统计', reset_at: 123, windows: 2 })
+  endpointMocks.listCodexMailboxCredentials.mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -629,6 +642,65 @@ afterEach(() => {
 })
 
 describe('PoolManagement Codex cycle stats mode', () => {
+  it('enables automatic recovery only for matched invalid Codex keys', async () => {
+    const codexKey = createPoolKey('codex', {
+      auth_type: 'oauth',
+      status_snapshot: {
+        oauth: { code: 'invalid', requires_reauth: true },
+        account: { code: 'ok', blocked: false },
+        quota: { code: 'unknown', exhausted: false, provider_type: 'codex', windows: [] },
+      },
+    })
+    endpointMocks.getPoolOverview.mockResolvedValue({ items: [createOverview('codex')] })
+    endpointMocks.listPoolKeys.mockResolvedValue(createKeyPage(codexKey))
+    endpointMocks.getProvider.mockResolvedValue(createProvider('codex'))
+    endpointMocks.listCodexMailboxCredentials.mockResolvedValue([
+      { email: 'mail@example.com', configured: true, matched_key_count: 1, matched_key_ids: ['codex-key-1'], updated_at_unix_secs: 1 },
+    ])
+
+    const root = mountPoolManagement()
+    await settle()
+
+    const buttons = root.querySelectorAll<HTMLButtonElement>('[data-testid^="codex-auto-recover"]')
+    expect(buttons).toHaveLength(2)
+    expect(Array.from(buttons).every(button => !button.disabled)).toBe(true)
+  })
+
+  it('shows the current automatic recovery stage while polling', async () => {
+    const codexKey = createPoolKey('codex', {
+      auth_type: 'oauth',
+      status_snapshot: {
+        oauth: { code: 'invalid', requires_reauth: true },
+        account: { code: 'ok', blocked: false },
+        quota: { code: 'unknown', exhausted: false, provider_type: 'codex', windows: [] },
+      },
+    })
+    endpointMocks.getPoolOverview.mockResolvedValue({ items: [createOverview('codex')] })
+    endpointMocks.listPoolKeys.mockResolvedValue(createKeyPage(codexKey))
+    endpointMocks.getProvider.mockResolvedValue(createProvider('codex'))
+    endpointMocks.listCodexMailboxCredentials.mockResolvedValue([
+      { email: 'mail@example.com', configured: true, matched_key_count: 1, matched_key_ids: ['codex-key-1'], updated_at_unix_secs: 1 },
+    ])
+    endpointMocks.startCodexOAuthRecovery.mockResolvedValue({ task_id: 'task-1', status: 'queued', stage: 'queued' })
+    endpointMocks.getCodexOAuthRecoveryTask
+      .mockResolvedValueOnce({ task_id: 'task-1', status: 'running', stage: 'waiting_mail' })
+      .mockReturnValueOnce(new Promise(() => {}))
+    const timeout = vi.spyOn(window, 'setTimeout').mockImplementation((handler: TimerHandler) => {
+      if (typeof handler === 'function') handler()
+      return 1
+    })
+
+    const root = mountPoolManagement()
+    await settle()
+    root.querySelector<HTMLButtonElement>('[data-testid="codex-auto-recover"]')?.click()
+    await settle()
+
+    const status = root.querySelector('[data-testid="codex-auto-recovery-stage"]')
+    expect(status?.textContent).toContain('等待邮箱验证码')
+    expect(status?.getAttribute('aria-live')).toBe('polite')
+    timeout.mockRestore()
+  })
+
   it('shows the Codex credit balance in US dollars on desktop and mobile', async () => {
     const codexKey = createPoolKey('codex', {
       status_snapshot: {

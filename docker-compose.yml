@@ -94,10 +94,14 @@ services:
       AETHER_LOG_FORMAT: ${AETHER_LOG_FORMAT:-pretty}
       APP_PORT: ${APP_PORT:-8084}
       AETHER_GATEWAY_AUTO_PREPARE_DATABASE: ${AETHER_GATEWAY_AUTO_PREPARE_DATABASE:-true}
+      AETHER_CODEX_OAUTH_WORKER_URL: http://codex-oauth-worker:8090
+      AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET: ${AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET:?set AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      codex-oauth-worker:
         condition: service_healthy
     ports:
       - "${APP_PORT:-8084}:${APP_PORT:-8084}"
@@ -106,6 +110,22 @@ services:
       options:
         max-size: "100m"
         max-file: "10"
+    restart: unless-stopped
+
+  codex-oauth-worker:
+    build: ./services/codex-oauth-worker
+    environment:
+      AETHER_OAUTH_WORKER_SHARED_SECRET: ${AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET:?set AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET}
+    expose:
+      - "8090"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
 volumes:

@@ -18,6 +18,9 @@ use crate::{AppState, GatewayError};
 
 pub(crate) const TASK_KEY_PROVIDER_DELETE: &str = "admin.provider.delete";
 pub(crate) const TASK_KEY_PROVIDER_OAUTH_BATCH_IMPORT: &str = "admin.provider.oauth.batch_import";
+pub(crate) const TASK_KEY_CODEX_OAUTH_RECOVERY: &str = "admin.provider.oauth.codex_recovery";
+pub(crate) const TASK_KEY_CODEX_OAUTH_RECOVERY_WORKER: &str =
+    "admin.provider.oauth.codex_recovery.worker";
 pub(crate) const TASK_KEY_SYSTEM_S3_BACKUP: &str = "system.s3.backup";
 pub(crate) const TASK_KEY_SYSTEM_S3_BACKUP_WORKER: &str = "system.s3.backup.worker";
 pub(crate) const TASK_KEY_USAGE_QUEUE_WORKER: &str = "usage.queue.worker";
@@ -156,6 +159,22 @@ const TASK_DEFINITIONS: &[TaskDefinition] = &[
         TaskKind::OnDemand,
         "manual",
         false,
+        true,
+        RETRY_ONCE,
+    ),
+    TaskDefinition::new(
+        TASK_KEY_CODEX_OAUTH_RECOVERY,
+        TaskKind::OnDemand,
+        "manual",
+        false,
+        true,
+        RETRY_ONCE,
+    ),
+    TaskDefinition::new(
+        TASK_KEY_CODEX_OAUTH_RECOVERY_WORKER,
+        TaskKind::Daemon,
+        "daemon",
+        true,
         true,
         RETRY_ONCE,
     ),

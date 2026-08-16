@@ -1,6 +1,5 @@
 use super::super::super::duplicates::{
-    acquire_codex_oauth_account_locks, find_duplicate_provider_oauth_key,
-    release_codex_oauth_account_locks,
+    acquire_codex_oauth_account_locks, release_codex_oauth_account_locks,
 };
 use super::super::super::errors::build_internal_control_error_response;
 use super::super::super::provisioning::{
@@ -22,9 +21,11 @@ use crate::handlers::admin::request::{AdminAppState, AdminRequestContext};
 use crate::handlers::shared::sync_provider_key_oauth_status_snapshot;
 use crate::provider_key_auth::provider_key_is_oauth_managed;
 use crate::GatewayError;
+use aether_contracts::ProxySnapshot;
 use aether_data_contracts::repository::provider_catalog::{
     ProviderCatalogKeyOAuthRuntimeStateCasUpdate,
-    ProviderCatalogUpstreamMetadataNamespaceExpectation,
+    ProviderCatalogUpstreamMetadataNamespaceExpectation, StoredProviderCatalogKey,
+    StoredProviderCatalogProvider,
 };
 use axum::{
     body::{Body, Bytes},
@@ -43,6 +44,278 @@ enum CodexOAuthCompleteCasMissAction {
     AlreadyCompleted,
     RetryNamespace(Option<Value>),
     Conflict,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PersistKeyOAuthError {
+    status_code: http::StatusCode,
+    detail: String,
+}
+
+impl PersistKeyOAuthError {
+    fn new(status_code: http::StatusCode, detail: impl Into<String>) -> Self {
+        Self {
+            status_code,
+            detail: detail.into(),
+        }
+    }
+
+    pub(crate) fn status_code(&self) -> http::StatusCode {
+        self.status_code
+    }
+
+    pub(crate) fn detail(&self) -> &str {
+        &self.detail
+    }
+}
+
+pub(crate) async fn persist_completed_key_oauth_with_cas(
+    state: &AdminAppState<'_>,
+    key: &StoredProviderCatalogKey,
+    provider: &StoredProviderCatalogProvider,
+    provider_type: &str,
+    access_token: &str,
+    auth_config: &serde_json::Map<String, Value>,
+    expires_at: Option<u64>,
+    expected_encrypted_auth_config: Option<String>,
+    request_proxy: Option<ProxySnapshot>,
+) -> Result<Result<(), PersistKeyOAuthError>, GatewayError> {
+    let key_id = key.id.clone();
+    let provider_id = key.provider_id.clone();
+    let now_unix_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let Some(encrypted_api_key) = state.encrypt_catalog_secret_with_fallbacks(access_token) else {
+        return Ok(Err(PersistKeyOAuthError::new(
+            http::StatusCode::SERVICE_UNAVAILABLE,
+            "provider oauth encryption unavailable",
+        )));
+    };
+    let auth_config_json = serde_json::to_string(&Value::Object(auth_config.clone()))
+        .map_err(|err| GatewayError::Internal(err.to_string()))?;
+    let Some(encrypted_auth_config) =
+        state.encrypt_catalog_secret_with_fallbacks(&auth_config_json)
+    else {
+        return Ok(Err(PersistKeyOAuthError::new(
+            http::StatusCode::SERVICE_UNAVAILABLE,
+            "provider oauth encryption unavailable",
+        )));
+    };
+    let leases = if provider_type == "codex" {
+        match acquire_codex_oauth_account_locks(state, &provider_id, auth_config, "key-complete")
+            .await
+        {
+            Ok(leases) => leases,
+            Err(error) => {
+                return Ok(Err(PersistKeyOAuthError::new(
+                    error.status_code(),
+                    error.detail(),
+                )));
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    if provider_type == "codex" {
+        match state
+            .find_duplicate_provider_oauth_key(&provider_id, auth_config, Some(&key_id))
+            .await
+        {
+            Ok(Some(duplicate)) => {
+                release_codex_oauth_account_locks(state, leases).await;
+                return Ok(Err(PersistKeyOAuthError::new(
+                    http::StatusCode::CONFLICT,
+                    format!(
+                        "该 ChatGPT 账号已存在于其他 Key（名称: {}）",
+                        duplicate.name
+                    ),
+                )));
+            }
+            Ok(None) => {}
+            Err(detail) => {
+                release_codex_oauth_account_locks(state, leases).await;
+                return Ok(Err(PersistKeyOAuthError::new(
+                    http::StatusCode::CONFLICT,
+                    detail,
+                )));
+            }
+        }
+    }
+
+    let mut recovered_key = key.clone();
+    recovered_key.encrypted_api_key = Some(encrypted_api_key.clone());
+    recovered_key.encrypted_auth_config = Some(encrypted_auth_config.clone());
+    recovered_key.expires_at_unix_secs = expires_at;
+    recovered_key.oauth_invalid_at_unix_secs = None;
+    recovered_key.oauth_invalid_reason = None;
+    recovered_key.updated_at_unix_secs = Some(now_unix_secs);
+    recovered_key.status_snapshot = sync_provider_key_oauth_status_snapshot(
+        recovered_key.status_snapshot.as_ref(),
+        &recovered_key,
+    );
+    let oauth_status = recovered_key
+        .status_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.get("oauth"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let mut expected_codex_metadata_value = key
+        .upstream_metadata
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|metadata| metadata.get("codex"))
+        .cloned();
+    let mut status_snapshot_patch =
+        serde_json::Map::from_iter([("oauth".to_string(), oauth_status)]);
+    if provider_type == "codex" {
+        status_snapshot_patch.insert("quota".to_string(), Value::Null);
+    }
+    let persisted_encrypted_auth_config = encrypted_auth_config;
+    let replacement_codex_metadata_value = json!({
+        CODEX_CREDENTIAL_GENERATION_KEY: uuid::Uuid::now_v7().to_string()
+    });
+    let updated_result: Result<bool, GatewayError> = async {
+        let max_namespace_retries = if provider_type == "codex" {
+            CODEX_OAUTH_COMPLETE_NAMESPACE_CAS_MAX_RETRIES
+        } else {
+            0
+        };
+        for retry in 0..=max_namespace_retries {
+            let updated = state
+                .app()
+                .compare_and_update_provider_catalog_key_oauth_runtime_state(
+                    &ProviderCatalogKeyOAuthRuntimeStateCasUpdate {
+                        key_id: key_id.clone(),
+                        expected_encrypted_auth_config: expected_encrypted_auth_config.clone(),
+                        expected_credential: None,
+                        expected_upstream_metadata_namespace: (provider_type == "codex").then(
+                            || ProviderCatalogUpstreamMetadataNamespaceExpectation {
+                                namespace: "codex".to_string(),
+                                expected_value: expected_codex_metadata_value.clone(),
+                            },
+                        ),
+                        encrypted_auth_config: persisted_encrypted_auth_config.clone(),
+                        encrypted_api_key_update: Some(encrypted_api_key.clone()),
+                        expires_at_unix_secs_update: Some(expires_at),
+                        oauth_invalid_at_unix_secs: None,
+                        oauth_invalid_reason: None,
+                        reset_error_count: true,
+                        upstream_metadata_patch: (provider_type == "codex")
+                            .then(|| json!({"codex": replacement_codex_metadata_value.clone()})),
+                        upstream_metadata_namespace_to_remove: None,
+                        status_snapshot_patch: Value::Object(status_snapshot_patch.clone()),
+                        updated_at_unix_secs: Some(now_unix_secs),
+                    },
+                )
+                .await?;
+            if updated {
+                return Ok(true);
+            }
+            if provider_type != "codex" {
+                return Ok(false);
+            }
+            let Some(latest_key) = state
+                .read_provider_catalog_keys_by_ids(std::slice::from_ref(&key_id))
+                .await?
+                .into_iter()
+                .next()
+            else {
+                return Ok(false);
+            };
+            match codex_oauth_complete_cas_miss_action(
+                latest_key.encrypted_auth_config.as_deref(),
+                latest_key.upstream_metadata.as_ref(),
+                latest_key.status_snapshot.as_ref(),
+                expected_encrypted_auth_config.as_deref(),
+                &persisted_encrypted_auth_config,
+                expected_codex_metadata_value.as_ref(),
+                &replacement_codex_metadata_value,
+            ) {
+                CodexOAuthCompleteCasMissAction::AlreadyCompleted => return Ok(true),
+                CodexOAuthCompleteCasMissAction::Conflict => return Ok(false),
+                CodexOAuthCompleteCasMissAction::RetryNamespace(latest) => {
+                    if retry == max_namespace_retries {
+                        return Ok(false);
+                    }
+                    expected_codex_metadata_value = latest;
+                }
+            }
+        }
+        Ok(false)
+    }
+    .await;
+    let _ = state
+        .app()
+        .invalidate_local_oauth_refresh_entry(&key_id)
+        .await;
+    let updated = match updated_result {
+        Ok(updated) => updated,
+        Err(error) => {
+            release_codex_oauth_account_locks(state, leases).await;
+            return Err(error);
+        }
+    };
+    if !updated {
+        release_codex_oauth_account_locks(state, leases).await;
+        return Ok(Err(PersistKeyOAuthError::new(
+            http::StatusCode::CONFLICT,
+            "授权期间 Key 认证信息已变更，请重新获取授权",
+        )));
+    }
+    let current_after_cas = state
+        .read_provider_catalog_keys_by_ids(std::slice::from_ref(&key_id))
+        .await?
+        .into_iter()
+        .next();
+    let Some(current_after_cas) = current_after_cas else {
+        release_codex_oauth_account_locks(state, leases).await;
+        return Ok(Err(PersistKeyOAuthError::new(
+            http::StatusCode::NOT_FOUND,
+            "Key 不存在",
+        )));
+    };
+    if current_after_cas.encrypted_auth_config.as_deref()
+        != Some(persisted_encrypted_auth_config.as_str())
+    {
+        release_codex_oauth_account_locks(state, leases).await;
+        return Ok(Err(PersistKeyOAuthError::new(
+            http::StatusCode::CONFLICT,
+            "授权期间 Key 认证信息已变更，请重新获取授权",
+        )));
+    }
+    let recovered_key = state
+        .reset_provider_catalog_key_recovery_state_fenced(&key_id, &persisted_encrypted_auth_config)
+        .await?;
+    let Some(recovered_key) = recovered_key else {
+        let key_exists = !state
+            .read_provider_catalog_keys_by_ids(std::slice::from_ref(&key_id))
+            .await?
+            .is_empty();
+        release_codex_oauth_account_locks(state, leases).await;
+        return Ok(Err(PersistKeyOAuthError::new(
+            if key_exists {
+                http::StatusCode::CONFLICT
+            } else {
+                http::StatusCode::NOT_FOUND
+            },
+            if key_exists {
+                "授权期间 Key 认证信息已变更，请重新获取授权"
+            } else {
+                "Key 不存在"
+            },
+        )));
+    };
+    seed_provider_oauth_pool_score(state, &provider.id, &recovered_key, now_unix_secs).await;
+    release_codex_oauth_account_locks(state, leases).await;
+    spawn_provider_oauth_account_state_refresh_after_update(
+        state.cloned_app(),
+        provider.clone(),
+        key_id,
+        request_proxy,
+    );
+    Ok(Ok(()))
 }
 
 fn codex_oauth_complete_cas_miss_action(
@@ -248,257 +521,24 @@ pub(super) async fn handle_admin_provider_oauth_complete_key(
     }
     enrich_admin_provider_oauth_auth_config(&provider_type, &mut auth_config, &token_payload);
 
-    let Some(encrypted_api_key) = state.encrypt_catalog_secret_with_fallbacks(&access_token) else {
-        return Ok(build_internal_control_error_response(
-            http::StatusCode::SERVICE_UNAVAILABLE,
-            "provider oauth encryption unavailable",
-        ));
-    };
-    let auth_config_json = serde_json::to_string(&serde_json::Value::Object(auth_config.clone()))
-        .map_err(|err| GatewayError::Internal(err.to_string()))?;
-    let Some(encrypted_auth_config) =
-        state.encrypt_catalog_secret_with_fallbacks(&auth_config_json)
-    else {
-        return Ok(build_internal_control_error_response(
-            http::StatusCode::SERVICE_UNAVAILABLE,
-            "provider oauth encryption unavailable",
-        ));
-    };
-    let codex_oauth_account_leases = if provider_type == "codex" {
-        match acquire_codex_oauth_account_locks(state, &provider_id, &auth_config, "key-complete")
-            .await
-        {
-            Ok(leases) => leases,
-            Err(error) => {
-                return Ok(build_internal_control_error_response(
-                    error.status_code(),
-                    error.detail(),
-                ));
-            }
-        }
-    } else {
-        Vec::new()
-    };
-    if provider_type == "codex" {
-        let duplicate = match state
-            .find_duplicate_provider_oauth_key(&provider_id, &auth_config, Some(&key_id))
-            .await
-        {
-            Ok(duplicate) => duplicate,
-            Err(detail) => {
-                release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-                return Ok(build_internal_control_error_response(
-                    http::StatusCode::CONFLICT,
-                    detail,
-                ));
-            }
-        };
-        if let Some(duplicate) = duplicate {
-            release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-            return Ok(build_internal_control_error_response(
-                http::StatusCode::CONFLICT,
-                format!(
-                    "该 ChatGPT 账号已存在于其他 Key（名称: {}）",
-                    duplicate.name
-                ),
-            ));
-        }
-    }
-    let mut recovered_key = key.clone();
-    recovered_key.encrypted_api_key = Some(encrypted_api_key.clone());
-    recovered_key.encrypted_auth_config = Some(encrypted_auth_config.clone());
-    recovered_key.expires_at_unix_secs = expires_at;
-    recovered_key.oauth_invalid_at_unix_secs = None;
-    recovered_key.oauth_invalid_reason = None;
-    recovered_key.updated_at_unix_secs = Some(now_unix_secs);
-    recovered_key.status_snapshot = sync_provider_key_oauth_status_snapshot(
-        recovered_key.status_snapshot.as_ref(),
-        &recovered_key,
-    );
-    let oauth_status = recovered_key
-        .status_snapshot
-        .as_ref()
-        .and_then(|snapshot| snapshot.get("oauth"))
-        .cloned()
-        .unwrap_or(serde_json::Value::Null);
-    let mut expected_codex_metadata_value = key
-        .upstream_metadata
-        .as_ref()
-        .and_then(serde_json::Value::as_object)
-        .and_then(|metadata| metadata.get("codex"))
-        .cloned();
-    let mut status_snapshot_patch =
-        serde_json::Map::from_iter([("oauth".to_string(), oauth_status)]);
-    if provider_type == "codex" {
-        status_snapshot_patch.insert("quota".to_string(), serde_json::Value::Null);
-    }
-    let persisted_encrypted_auth_config = recovered_key
-        .encrypted_auth_config
-        .clone()
-        .expect("recovered auth config should be present");
-    let replacement_codex_metadata_value = json!({
-        CODEX_CREDENTIAL_GENERATION_KEY: uuid::Uuid::now_v7().to_string()
-    });
-    let expected_encrypted_auth_config = state_data.expected_encrypted_auth_config.clone();
-    let updated_result: Result<bool, GatewayError> = async {
-        let max_namespace_retries = if provider_type == "codex" {
-            CODEX_OAUTH_COMPLETE_NAMESPACE_CAS_MAX_RETRIES
-        } else {
-            0
-        };
-        for retry in 0..=max_namespace_retries {
-            let updated = state
-                .app()
-                .compare_and_update_provider_catalog_key_oauth_runtime_state(
-                    &ProviderCatalogKeyOAuthRuntimeStateCasUpdate {
-                        key_id: key_id.clone(),
-                        expected_encrypted_auth_config: expected_encrypted_auth_config.clone(),
-                        expected_credential: None,
-                        expected_upstream_metadata_namespace: (provider_type == "codex").then(
-                            || ProviderCatalogUpstreamMetadataNamespaceExpectation {
-                                namespace: "codex".to_string(),
-                                expected_value: expected_codex_metadata_value.clone(),
-                            },
-                        ),
-                        encrypted_auth_config: persisted_encrypted_auth_config.clone(),
-                        encrypted_api_key_update: Some(encrypted_api_key.clone()),
-                        expires_at_unix_secs_update: Some(expires_at),
-                        oauth_invalid_at_unix_secs: None,
-                        oauth_invalid_reason: None,
-                        reset_error_count: true,
-                        upstream_metadata_patch: (provider_type == "codex")
-                            .then(|| json!({"codex": replacement_codex_metadata_value.clone()})),
-                        upstream_metadata_namespace_to_remove: None,
-                        status_snapshot_patch: serde_json::Value::Object(
-                            status_snapshot_patch.clone(),
-                        ),
-                        updated_at_unix_secs: Some(now_unix_secs),
-                    },
-                )
-                .await?;
-            if updated {
-                return Ok(true);
-            }
-            if provider_type != "codex" {
-                return Ok(false);
-            }
-
-            let Some(latest_key) = state
-                .read_provider_catalog_keys_by_ids(std::slice::from_ref(&key_id))
-                .await?
-                .into_iter()
-                .next()
-            else {
-                return Ok(false);
-            };
-            match codex_oauth_complete_cas_miss_action(
-                latest_key.encrypted_auth_config.as_deref(),
-                latest_key.upstream_metadata.as_ref(),
-                latest_key.status_snapshot.as_ref(),
-                expected_encrypted_auth_config.as_deref(),
-                &persisted_encrypted_auth_config,
-                expected_codex_metadata_value.as_ref(),
-                &replacement_codex_metadata_value,
-            ) {
-                CodexOAuthCompleteCasMissAction::AlreadyCompleted => return Ok(true),
-                CodexOAuthCompleteCasMissAction::Conflict => return Ok(false),
-                CodexOAuthCompleteCasMissAction::RetryNamespace(latest_codex_metadata_value) => {
-                    if retry == max_namespace_retries {
-                        return Ok(false);
-                    }
-                    expected_codex_metadata_value = latest_codex_metadata_value;
-                }
-            }
-        }
-        Ok(false)
-    }
-    .await;
-    let _ = state
-        .app()
-        .invalidate_local_oauth_refresh_entry(&key_id)
-        .await;
-    let updated = match updated_result {
-        Ok(updated) => updated,
-        Err(error) => {
-            release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-            return Err(error);
-        }
-    };
-    if !updated {
-        release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-        return Ok(build_internal_control_error_response(
-            http::StatusCode::CONFLICT,
-            "授权期间 Key 认证信息已变更，请重新获取授权",
-        ));
-    }
-    let current_after_cas = match state
-        .read_provider_catalog_keys_by_ids(std::slice::from_ref(&key_id))
-        .await
-    {
-        Ok(keys) => keys.into_iter().next(),
-        Err(error) => {
-            release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-            return Err(error);
-        }
-    };
-    let Some(current_after_cas) = current_after_cas else {
-        release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-        return Ok(build_internal_control_error_response(
-            http::StatusCode::NOT_FOUND,
-            "Key 不存在",
-        ));
-    };
-    if current_after_cas.encrypted_auth_config.as_deref()
-        != Some(persisted_encrypted_auth_config.as_str())
-    {
-        release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-        return Ok(build_internal_control_error_response(
-            http::StatusCode::CONFLICT,
-            "授权期间 Key 认证信息已变更，请重新获取授权",
-        ));
-    }
-    let recovered_key = match state
-        .reset_provider_catalog_key_recovery_state_fenced(&key_id, &persisted_encrypted_auth_config)
-        .await
-    {
-        Ok(recovered_key) => recovered_key,
-        Err(error) => {
-            release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-            return Err(error);
-        }
-    };
-    let Some(recovered_key) = recovered_key else {
-        let key_exists = match state
-            .read_provider_catalog_keys_by_ids(std::slice::from_ref(&key_id))
-            .await
-        {
-            Ok(keys) => !keys.is_empty(),
-            Err(error) => {
-                release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-                return Err(error);
-            }
-        };
-        release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-        if !key_exists {
-            return Ok(build_internal_control_error_response(
-                http::StatusCode::NOT_FOUND,
-                "Key 不存在",
-            ));
-        }
-        return Ok(build_internal_control_error_response(
-            http::StatusCode::CONFLICT,
-            "授权期间 Key 认证信息已变更，请重新获取授权",
-        ));
-    };
-    seed_provider_oauth_pool_score(state, &provider.id, &recovered_key, now_unix_secs).await;
-    release_codex_oauth_account_locks(state, codex_oauth_account_leases).await;
-
-    spawn_provider_oauth_account_state_refresh_after_update(
-        state.cloned_app(),
-        provider.clone(),
-        key_id.clone(),
+    if let Err(error) = persist_completed_key_oauth_with_cas(
+        state,
+        &key,
+        &provider,
+        &provider_type,
+        &access_token,
+        &auth_config,
+        expires_at,
+        state_data.expected_encrypted_auth_config.clone(),
         request_proxy.clone(),
-    );
+    )
+    .await?
+    {
+        return Ok(build_internal_control_error_response(
+            error.status_code(),
+            error.detail(),
+        ));
+    }
 
     Ok(Json(json!({
         "provider_type": provider_type,

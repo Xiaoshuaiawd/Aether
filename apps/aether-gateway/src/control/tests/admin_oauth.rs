@@ -83,6 +83,41 @@ fn classifies_admin_provider_oauth_maintenance_routes_as_admin_proxy_route() {
     for (method, path, route_kind, expected_signature, expected_required_permission) in [
         (
             http::Method::POST,
+            "/api/admin/provider-oauth/keys/key-123/auto-recover",
+            "codex_auto_recover",
+            "admin:provider_oauth",
+            "admin:provider_oauth:write",
+        ),
+        (
+            http::Method::POST,
+            "/api/admin/provider-oauth/codex/mail-credentials/import",
+            "codex_mail_credentials_import",
+            "admin:provider_oauth",
+            "admin:provider_oauth:write",
+        ),
+        (
+            http::Method::GET,
+            "/api/admin/provider-oauth/codex/worker-health",
+            "codex_worker_health",
+            "admin:provider_oauth",
+            "admin:provider_oauth:read",
+        ),
+        (
+            http::Method::GET,
+            "/api/admin/provider-oauth/codex/mail-credentials",
+            "codex_mail_credentials_list",
+            "admin:provider_oauth",
+            "admin:provider_oauth:read",
+        ),
+        (
+            http::Method::GET,
+            "/api/admin/provider-oauth/codex/recovery-tasks/task-123",
+            "codex_recovery_task",
+            "admin:provider_oauth",
+            "admin:provider_oauth:read",
+        ),
+        (
+            http::Method::POST,
             "/api/admin/provider-oauth/keys/key-123/complete",
             "complete_key_oauth",
             "admin:provider_oauth",

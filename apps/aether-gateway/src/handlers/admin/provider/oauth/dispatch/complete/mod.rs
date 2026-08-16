@@ -2,6 +2,8 @@ mod key;
 mod provider;
 mod shared;
 
+pub(crate) use key::{persist_completed_key_oauth_with_cas, PersistKeyOAuthError};
+
 use crate::handlers::admin::request::{AdminAppState, AdminRequestContext};
 use crate::GatewayError;
 use axum::{

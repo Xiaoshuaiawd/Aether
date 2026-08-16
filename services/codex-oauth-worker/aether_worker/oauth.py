@@ -39,6 +39,7 @@ def classify_openai_failure(stage: str, status: int, payload: Any) -> str:
     if status == 403:
         return "risk_controlled"
     return {
+        "sending_otp": "otp_send_failed",
         "validating_otp": "otp_invalid",
         "exchanging_token": "token_exchange_failed",
         "callback": "callback_failed",
@@ -72,4 +73,3 @@ def recover_codex(
         raise WorkerFailure("internal_error", "OAuth 返回格式无效", stage=RecoveryStage.FAILED)
     finally:
         preflight.session.close()
-

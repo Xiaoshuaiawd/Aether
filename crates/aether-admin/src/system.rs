@@ -739,6 +739,8 @@ const SENSITIVE_SYSTEM_CONFIG_KEYS: &[&str] = &[
     "module.server_chan_push.send_key",
     "module.important_notification.server_chan_send_key",
     "module.bark_push.device_key",
+    "codex_oauth_worker_proxy",
+    "codex_oauth_mail_credentials",
 ];
 const ADMIN_API_FORMAT_DEFINITIONS: &[AdminApiFormatDefinition] = &[
     AdminApiFormatDefinition {
@@ -3427,6 +3429,12 @@ mod tests {
         ));
         assert!(is_sensitive_admin_system_config_key(
             "module.bark_push.device_key"
+        ));
+        assert!(is_sensitive_admin_system_config_key(
+            "codex_oauth_worker_proxy"
+        ));
+        assert!(is_sensitive_admin_system_config_key(
+            "codex_oauth_mail_credentials"
         ));
         assert!(!is_sensitive_admin_system_config_key("site_name"));
     }

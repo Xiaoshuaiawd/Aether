@@ -40,11 +40,30 @@ services:
       AETHER_BASE_DIR: /opt/aether
       AETHER_UPDATE_STRATEGY: self
       AETHER_GATEWAY_AUTO_PREPARE_DATABASE: ${AETHER_GATEWAY_AUTO_PREPARE_DATABASE:-true}
+      AETHER_CODEX_OAUTH_WORKER_URL: http://codex-oauth-worker:8090
+      AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET: ${AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET:?set AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET}
+    depends_on:
+      codex-oauth-worker:
+        condition: service_healthy
     ports:
       - "${AETHER_RELEASE_LOCAL_PORT:-18085}:${AETHER_RELEASE_LOCAL_PORT:-18085}"
     volumes:
       - ./data-release-local:/app/data
       - aether_release_local_root:/opt/aether
+    restart: unless-stopped
+
+  codex-oauth-worker:
+    build: ./services/codex-oauth-worker
+    environment:
+      AETHER_OAUTH_WORKER_SHARED_SECRET: ${AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET:?set AETHER_CODEX_OAUTH_WORKER_SHARED_SECRET}
+    expose: ["8090"]
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
 volumes:

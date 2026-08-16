@@ -99,7 +99,7 @@ def _callback(session, url: str, expected_state: str) -> str:
         parsed = urlparse(url)
         if parsed.hostname in {"localhost", "127.0.0.1"} and parsed.path == "/auth/callback":
             query = parse_qs(parsed.query)
-            if query.get("state", [expected_state])[0] != expected_state:
+            if query.get("state", [""])[0] != expected_state:
                 raise WorkerFailure("oauth_state_invalid", "OAuth state 不匹配", stage="callback")
             code = query.get("code", [""])[0]
             if not code:
@@ -148,6 +148,7 @@ def run_protocol_oauth(request: RecoveryRequest, session, report_stage) -> OAuth
     )
     if int(submitted.status_code) not in (200, 204):
         _raise_openai("sending_otp", submitted, "提交邮箱失败")
+    otp_requested_after = time.time()
     sent = session.post(
         "https://auth.openai.com/api/accounts/passwordless/send-otp",
         headers=_auth_headers("https://auth.openai.com/log-in"),
@@ -159,7 +160,7 @@ def run_protocol_oauth(request: RecoveryRequest, session, report_stage) -> OAuth
         _raise_openai("sending_otp", sent, "发送邮箱验证码失败")
 
     report_stage(RecoveryStage.WAITING_MAIL, "正在等待 Outlook 验证码")
-    otp = fetch_otp(request, after_timestamp=time.time(), max_wait=90)
+    otp = fetch_otp(request, after_timestamp=otp_requested_after, max_wait=90)
     report_stage(RecoveryStage.VALIDATING_OTP, "正在验证邮箱验证码")
     validated = _post_json(
         session,
@@ -207,4 +208,3 @@ def run_protocol_oauth(request: RecoveryRequest, session, report_stage) -> OAuth
         str(tokens["id_token"]),
         int(tokens.get("expires_in") or 0) or None,
     )
-

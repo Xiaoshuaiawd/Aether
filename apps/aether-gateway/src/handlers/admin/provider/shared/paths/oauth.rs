@@ -26,6 +26,29 @@ pub(crate) fn admin_provider_oauth_refresh_key_id(request_path: &str) -> Option<
         .map(ToOwned::to_owned)
 }
 
+pub(crate) fn admin_codex_oauth_auto_recover_key_id(request_path: &str) -> Option<String> {
+    request_path
+        .strip_prefix("/api/admin/provider-oauth/keys/")?
+        .strip_suffix("/auto-recover")
+        .filter(|key_id| !key_id.is_empty() && !key_id.contains('/'))
+        .map(ToOwned::to_owned)
+}
+
+pub(crate) fn admin_codex_oauth_mail_credential_email(request_path: &str) -> Option<String> {
+    let encoded = request_path.strip_prefix("/api/admin/provider-oauth/codex/mail-credentials/")?;
+    if encoded.is_empty() || encoded.contains('/') {
+        return None;
+    }
+    url::form_urlencoded::parse(format!("email={encoded}").as_bytes())
+        .next()
+        .map(|(_, email)| email.to_ascii_lowercase())
+}
+
+pub(crate) fn admin_codex_oauth_recovery_task_id(request_path: &str) -> Option<String> {
+    let task_id = request_path.strip_prefix("/api/admin/provider-oauth/codex/recovery-tasks/")?;
+    (!task_id.is_empty() && !task_id.contains('/')).then(|| task_id.to_string())
+}
+
 pub(crate) fn admin_provider_oauth_complete_provider_id(request_path: &str) -> Option<String> {
     provider_oauth_provider_id_for_suffix(request_path, "/complete")
 }
@@ -135,10 +158,40 @@ fn provider_oauth_provider_id_for_suffix(request_path: &str, suffix: &str) -> Op
 #[cfg(test)]
 mod tests {
     use super::{
-        admin_provider_oauth_agent_identity_import_task_path,
+        admin_codex_oauth_auto_recover_key_id, admin_codex_oauth_mail_credential_email,
+        admin_codex_oauth_recovery_task_id, admin_provider_oauth_agent_identity_import_task_path,
         admin_provider_oauth_agent_identity_import_task_provider_id,
         admin_provider_oauth_cookie_task_path, admin_provider_oauth_cookie_task_provider_id,
     };
+
+    #[test]
+    fn parses_codex_recovery_paths_without_accepting_nested_ids() {
+        assert_eq!(
+            admin_codex_oauth_auto_recover_key_id(
+                "/api/admin/provider-oauth/keys/key-1/auto-recover"
+            )
+            .as_deref(),
+            Some("key-1")
+        );
+        assert_eq!(
+            admin_codex_oauth_mail_credential_email(
+                "/api/admin/provider-oauth/codex/mail-credentials/Alice%40Example.com"
+            )
+            .as_deref(),
+            Some("alice@example.com")
+        );
+        assert_eq!(
+            admin_codex_oauth_recovery_task_id(
+                "/api/admin/provider-oauth/codex/recovery-tasks/task-1"
+            )
+            .as_deref(),
+            Some("task-1")
+        );
+        assert!(admin_codex_oauth_recovery_task_id(
+            "/api/admin/provider-oauth/codex/recovery-tasks/nested/task"
+        )
+        .is_none());
+    }
 
     #[test]
     fn parses_dedicated_agent_identity_import_task_paths() {

@@ -39,10 +39,11 @@ class PreflightResult:
 
 
 def create_openai_session(proxy: str | None) -> Session:
-    session = Session(impersonate="chrome")
+    session = Session(
+        impersonate="chrome",
+        proxies={"http": proxy, "https": proxy} if proxy else {"all": ""},
+    )
     session.timeout = 30
-    if proxy:
-        session.proxies = {"http": proxy, "https": proxy}
     return session
 
 
@@ -50,6 +51,7 @@ def run_preflight(
     proxy: str | None,
     *,
     session_factory: Callable[[str | None], HttpSession] = create_openai_session,
+    sentinel_runner: Callable[[HttpSession], object] | None = None,
 ) -> PreflightResult:
     try:
         session = session_factory(proxy)
@@ -92,8 +94,22 @@ def run_preflight(
                     stage=RecoveryStage.NETWORK_PREFLIGHT,
                     http_status=status,
                 )
+        if sentinel_runner is None:
+            from .protocol.sentinel import build_sentinel_headers
+
+            sentinel_runner = build_sentinel_headers
+        try:
+            sentinel_runner(session)
+        except WorkerFailure as error:
+            if error.http_status == 403 or error.code == "risk_controlled":
+                raise WorkerFailure(
+                    "network_sentinel_403",
+                    "sentinel requirements 出口返回 403",
+                    stage=RecoveryStage.NETWORK_PREFLIGHT,
+                    http_status=error.http_status or 403,
+                ) from error
+            raise
         return PreflightResult(tuple(checks), session)
     except Exception:
         session.close()
         raise
-

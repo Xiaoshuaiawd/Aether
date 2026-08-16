@@ -332,6 +332,87 @@ pub(super) fn classify_oauth_route(
             "admin:provider_oauth",
             false,
         ))
+    } else if method == http::Method::POST
+        && normalized_path.starts_with("/api/admin/provider-oauth/keys/")
+        && normalized_path.ends_with("/auto-recover")
+    {
+        Some(classified(
+            "admin_proxy",
+            "provider_oauth_manage",
+            "codex_auto_recover",
+            "admin:provider_oauth",
+            false,
+        ))
+    } else if method == http::Method::POST
+        && normalized_path == "/api/admin/provider-oauth/codex/mail-credentials/import"
+    {
+        Some(classified(
+            "admin_proxy",
+            "provider_oauth_manage",
+            "codex_mail_credentials_import",
+            "admin:provider_oauth",
+            false,
+        ))
+    } else if method == http::Method::GET
+        && normalized_path == "/api/admin/provider-oauth/codex/mail-credentials"
+    {
+        Some(classified(
+            "admin_proxy",
+            "provider_oauth_manage",
+            "codex_mail_credentials_list",
+            "admin:provider_oauth",
+            false,
+        ))
+    } else if method == http::Method::DELETE
+        && normalized_path.starts_with("/api/admin/provider-oauth/codex/mail-credentials/")
+    {
+        Some(classified(
+            "admin_proxy",
+            "provider_oauth_manage",
+            "codex_mail_credentials_delete",
+            "admin:provider_oauth",
+            false,
+        ))
+    } else if matches!(*method, http::Method::GET | http::Method::PUT)
+        && normalized_path == "/api/admin/provider-oauth/codex/worker-settings"
+    {
+        Some(classified(
+            "admin_proxy",
+            "provider_oauth_manage",
+            "codex_worker_settings",
+            "admin:provider_oauth",
+            false,
+        ))
+    } else if method == http::Method::GET
+        && normalized_path == "/api/admin/provider-oauth/codex/worker-health"
+    {
+        Some(classified(
+            "admin_proxy",
+            "provider_oauth_manage",
+            "codex_worker_health",
+            "admin:provider_oauth",
+            false,
+        ))
+    } else if method == http::Method::POST
+        && normalized_path == "/api/admin/provider-oauth/codex/worker-preflight"
+    {
+        Some(classified(
+            "admin_proxy",
+            "provider_oauth_manage",
+            "codex_worker_preflight",
+            "admin:provider_oauth",
+            false,
+        ))
+    } else if method == http::Method::GET
+        && normalized_path.starts_with("/api/admin/provider-oauth/codex/recovery-tasks/")
+    {
+        Some(classified(
+            "admin_proxy",
+            "provider_oauth_manage",
+            "codex_recovery_task",
+            "admin:provider_oauth",
+            false,
+        ))
     } else {
         None
     }

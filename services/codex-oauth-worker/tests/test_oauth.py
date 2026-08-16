@@ -53,3 +53,7 @@ def test_plain_403_is_risk_control_not_account_ban():
 
 def test_phone_requirement_is_manual_required():
     assert classify_openai_failure("validating_otp", 200, {"next": "phone-verification"}) == "phone_verification_required"
+
+
+def test_send_otp_failure_has_precise_code():
+    assert classify_openai_failure("sending_otp", 500, {"error": "upstream"}) == "otp_send_failed"
